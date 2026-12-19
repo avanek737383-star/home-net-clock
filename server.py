@@ -124,6 +124,25 @@ def _fmt_sun_time(epoch):
         return None
     return time.strftime("%I:%M %p", time.localtime(epoch)).lstrip("0")
 
+def ui_version_from_index():
+    """UI version declared by index.html itself.
+
+    Single source of truth: the page and the API can never disagree
+    again. On Dec 19, 2026 the server hardcoded "7" while the shipped
+    page still said "6", so every stats poll triggered a reload before
+    the theme or device names rendered -- bright light-theme flashes
+    before sunrise and "Loading devices..." forever.
+    """
+    try:
+        with open(INDEX_PATH, "r", encoding="utf-8") as f:
+            m = re.search(r'var UI_VERSION = "([^"]+)"', f.read())
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return "8"
+
+
 POLL_INTERVAL = 2.0
 HISTORY_LEN = 45  # 90 seconds at 2s intervals for stretched-out live graph
 REMOTE_STALE_SEC = 10.0
@@ -134,7 +153,7 @@ REMOTE_DEVICES = {}
 NODE_EXPORTER_STATE = {}
 
 STATE = {
-    "ui_version": "7",
+    "ui_version": ui_version_from_index(),
     "updated_at": None,
     "sunrise": None,
     "sunset": None,
@@ -656,6 +675,7 @@ def collector_loop():
             is_dark = auto_dark_now()
 
             STATE.update({
+                "ui_version": ui_version_from_index(),
                 "updated_at": int(now),
                 "sunrise": _fmt_sun_time(sunrise_ep),
                 "sunset": _fmt_sun_time(sunset_ep),

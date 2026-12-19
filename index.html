@@ -339,10 +339,11 @@
   .device-pill-offline { opacity: 0.45; }
   .pill-dot-idle { background: #64748b; }
   .pill-name {
+    /* No width cap: at the iPad 1024x768 viewport the 165px cap
+       ellipsized the longest friendly names (2011 MacBook Pro,
+       Dell Inspiron 3668, Dell OptiPlex 9020) even though the API
+       sent them in full. */
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 165px;
   }
   .pill-rate {
     margin-left: 6px;
@@ -416,7 +417,17 @@
   }
 </style>
 </head>
-<body class="theme-light">
+<body class="theme-dark">
+<script>
+// First-paint theme (ES5, iOS 12): pick dark/light from the local hour
+// before the page renders, so a reload before sunrise never flashes the
+// bright light theme. The server's real sunrise/sunset decision
+// (auto_dark) takes over on the first stats poll.
+(function () {
+  var h = new Date().getHours();
+  document.body.className = (h >= 17 || h < 8) ? "theme-dark" : "theme-light";
+})();
+</script>
 <div class="app">
   <!-- LEFT HALF: ANALOG CLOCK -->
   <div class="pane clock-pane">
@@ -523,7 +534,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "6";
+  var UI_VERSION = "8";
   var latestData = null;
   var failStreak = 0;
   var connLost = false;
@@ -560,7 +571,11 @@
   }
 
   function isNightHour(h) {
-    return h >= 19 || h < 7;
+    // Pre-poll fallback only, so err dark: in December sunrise is after
+    // 8 AM and sunset is near 5 PM, and a bright flash is the failure
+    // Andrew actually sees. The server's auto_dark overrides this on
+    // the first stats poll, seconds later at most.
+    return h >= 17 || h < 8;
   }
 
   function applyTheme(now) {
@@ -756,12 +771,27 @@
     ctx.stroke();
   }
 
-  function renderStats(data) {
-    if (data.ui_version && data.ui_version !== UI_VERSION) {
-      window.location.reload(true);
-      return;
+  function reloadOnceForVersion(version) {
+    // A version mismatch means a newer page is deployed: reload ONCE to
+    // pick it up. The attempt is remembered for this session so a
+    // mismatch that survives the reload (e.g. the Dec 19, 2026 bug,
+    // where the server said 7 and the page itself still said 6) can
+    // never trap the display in a reload loop that renders nothing.
+    var key = "hnc-ui-reload-" + version;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch (e) {
+      if (window.name === key) return;
+      window.name = key;
     }
+    window.setTimeout(function () { window.location.reload(true); }, 1200);
+  }
+
+  function renderStats(data) {
+    var versionMismatch = !!(data.ui_version && data.ui_version !== UI_VERSION);
     latestData = data;
+    applyTheme(new Date());
     document.getElementById("glpi-down").textContent = fmtMbps(data.glpi_down_mbps);
     document.getElementById("glpi-up").textContent = fmtMbps(data.glpi_up_mbps);
     document.getElementById("peak-down").textContent = "Peak " + fmtMbps(data.peak_glpi_down_mbps);
@@ -807,6 +837,9 @@
     pillsEl.innerHTML = html;
 
     drawChart(data.history || []);
+    if (versionMismatch) {
+      reloadOnceForVersion(data.ui_version);
+    }
   }
 
   function notePollResult(ok) {
