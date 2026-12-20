@@ -218,18 +218,10 @@ FRIENDLY_NAMES = {
     "FREEHPGAMER": "Andrew\u2019s HP Fury G8",
     "The Macsimal Computing Experience": "Andrew\u2019s M1 MacBook Air",
     "avanek-Lenovo-Yoga-2-11": "Andrew\u2019s Lenovo Yoga 2",
-    "kali": "Andrew\u2019s Kali VM",
-    "Virtual-Mac-Test": "Andrew\u2019s Mac VM",
-    "VM-TEST": "Andrew\u2019s Test VM",
-    "macOS": "Andrew\u2019s iMac VM",
-    "fah-linux": "Andrew\u2019s FAH Linux VM",
-    "fah-cpu-8": "Andrew\u2019s FAH Cloud VM",
 }
 def friendly_name(name, model):
     if name == "slax" and "OptiPlex" in (model or ""):
         return "Andrew\u2019s Dell OptiPlex 9020"
-    if "Standard PC" in (model or ""):
-        return "Andrew’s QEMU VM"
     if name == "slax" and "Inspiron" in (model or ""):
         return "Andrew\u2019s Dell Inspiron 3668"
     if name in FRIENDLY_NAMES:
@@ -238,6 +230,16 @@ def friendly_name(name, model):
     for junk in (" Mobile Workstation PC", " (i440FX + PIIX, 1996)"):
         label = label.replace(junk, "")
     return ("Andrew\u2019s " + label)[:28]
+
+# Physical devices only: VMs must not appear on the iPad display (Andrew, Dec 20 2026),
+# even if a VM agent re-inventories itself into GLPI.
+VM_EXCLUDE_SQL = (
+    " AND LOWER(IFNULL(t.name,'')) NOT IN ('qemu','virtualbox','vmware','hyper-v')"
+    " AND LOWER(IFNULL(m.name,'')) NOT IN ('virtualbox','vmware20,1','virtual machine',"
+    "'google compute engine','standard pc (i440fx + piix, 1996)')"
+    " AND c.name NOT IN ('kali','Virtual-Mac-Test','VM-TEST','fah-linux','fah-cpu-8') "
+)
+VM_REPORTING_NAMES = {"kali", "Virtual-Mac-Test", "VM-TEST", "fah-linux", "fah-cpu-8"}
 
 def refresh_glpi_and_arp():
     """Refresh GLPI computer IP/MAC maps and GLPI-only reachable LAN count."""
@@ -256,10 +258,12 @@ def refresh_glpi_and_arp():
             ip_sql = (
                 "SELECT c.name, ip.name "
                 "FROM glpi_computers c "
+                "LEFT JOIN glpi_computermodels m ON m.id=c.computermodels_id "
+                "LEFT JOIN glpi_computertypes t ON t.id=c.computertypes_id "
                 "JOIN glpi_networkports np ON np.items_id=c.id AND np.itemtype='Computer' "
                 "JOIN glpi_networknames nn ON nn.items_id=np.id AND nn.itemtype='NetworkPort' "
                 "JOIN glpi_ipaddresses ip ON ip.items_id=nn.id AND ip.itemtype='NetworkName' "
-                "WHERE c.is_deleted=0 AND ip.name NOT LIKE '%:%' "
+                "WHERE c.is_deleted=0 AND ip.name NOT LIKE '%:%' " + VM_EXCLUDE_SQL +
                 "ORDER BY c.date_mod ASC;"
             )
             res = subprocess.run(
@@ -282,8 +286,10 @@ def refresh_glpi_and_arp():
             mac_sql = (
                 "SELECT c.name, LOWER(np.mac) "
                 "FROM glpi_computers c "
+                "LEFT JOIN glpi_computermodels m ON m.id=c.computermodels_id "
+                "LEFT JOIN glpi_computertypes t ON t.id=c.computertypes_id "
                 "JOIN glpi_networkports np ON np.items_id=c.id AND np.itemtype='Computer' "
-                "WHERE c.is_deleted=0 AND np.mac IS NOT NULL AND np.mac != '' AND np.mac != '00:00:00:00:00:00' "
+                "WHERE c.is_deleted=0 AND np.mac IS NOT NULL AND np.mac != '' AND np.mac != '00:00:00:00:00:00' " + VM_EXCLUDE_SQL +
                 "ORDER BY c.date_mod ASC;"
             )
             mres = subprocess.run(
@@ -306,7 +312,7 @@ def refresh_glpi_and_arp():
             cnt_res = subprocess.run(
                 [
                     "docker", "exec", "glpi-db", "mariadb", "-N", "-B", "-uglpi", f"-p{db_pw}", "glpi",
-                    "-e", "SELECT COUNT(*) FROM glpi_computers WHERE is_deleted=0;",
+                    "-e", "SELECT COUNT(*) FROM glpi_computers c LEFT JOIN glpi_computermodels m ON m.id=c.computermodels_id LEFT JOIN glpi_computertypes t ON t.id=c.computertypes_id WHERE c.is_deleted=0" + VM_EXCLUDE_SQL + ";",
                 ],
                 capture_output=True,
                 text=True,
@@ -316,7 +322,8 @@ def refresh_glpi_and_arp():
                 computers = int(cnt_res.stdout.strip())
             all_sql = ("SELECT c.name, IFNULL(m.name,'') FROM glpi_computers c "
                        "LEFT JOIN glpi_computermodels m ON m.id=c.computermodels_id "
-                       "WHERE c.is_deleted=0 ORDER BY c.id ASC;")
+                       "LEFT JOIN glpi_computertypes t ON t.id=c.computertypes_id "
+                       "WHERE c.is_deleted=0" + VM_EXCLUDE_SQL + "ORDER BY c.id ASC;")
             all_res = subprocess.run(
                 ["docker", "exec", "glpi-db", "mariadb", "-N", "-B", "-uglpi", f"-p{db_pw}", "glpi", "-e", all_sql],
                 capture_output=True, text=True, timeout=4)
@@ -662,7 +669,7 @@ def collector_loop():
             # Reporting hosts not yet in GLPI still show, appended in name order.
             known = {c["name"] for c in all_computers}
             for name in sorted(combined_remote):
-                if name in known:
+                if name in known or name in VM_REPORTING_NAMES:
                     continue
                 rec = combined_remote[name]
                 device_rows.append({
