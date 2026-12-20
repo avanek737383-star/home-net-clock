@@ -7,6 +7,7 @@ When away at college or offline, backs off silently with zero traffic inflation.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -20,6 +21,98 @@ DEFAULT_TARGET = "http://192.168.0.202:8104"
 HOME_GATEWAY_IP = "192.168.0.1"
 
 _CACHED_IFACE = {"ts": 0.0, "iface": "", "gw_ok": True}
+_CPU_PREV = {"total": None, "idle": None}
+_LAST_SELF_UPDATE_CHECK = 0.0
+REPORTER_VERSION = "1.2.0"
+
+
+def read_cpu_pct():
+    """Best-effort whole-machine CPU %; None when unavailable (never fake)."""
+    system = platform.system()
+    try:
+        if system == "Linux":
+            with open("/proc/stat", "r", encoding="utf-8") as f:
+                parts = f.readline().split()
+            vals = [int(x) for x in parts[1:]]
+            total, idle = sum(vals), vals[3] + (vals[4] if len(vals) > 4 else 0)
+            prev_t, prev_i = _CPU_PREV["total"], _CPU_PREV["idle"]
+            _CPU_PREV["total"], _CPU_PREV["idle"] = total, idle
+            if prev_t is None or total <= prev_t:
+                return None
+            busy = (total - prev_t) - (idle - prev_i)
+            return round(max(0.0, min(100.0, 100.0 * busy / (total - prev_t))), 1)
+        if system == "Darwin":
+            # Mach host_cpu_load_info ticks (user, system, idle, nice):
+            # instant, unlike a ps/top subprocess under launchd.
+            import ctypes
+            libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            class _Info(ctypes.Structure):
+                _fields_ = [("ticks", ctypes.c_uint * 4)]
+            info, count = _Info(), ctypes.c_uint(4)
+            if libc.host_statistics(libc.mach_host_self(), 3,
+                                    ctypes.byref(info), ctypes.byref(count)) != 0:
+                return None
+            ticks = list(info.ticks)
+            total, idle = sum(ticks), ticks[2]
+            prev_t, prev_i = _CPU_PREV["total"], _CPU_PREV["idle"]
+            _CPU_PREV["total"], _CPU_PREV["idle"] = total, idle
+            if prev_t is None or total <= prev_t:
+                return None
+            busy = (total - prev_t) - (idle - prev_i)
+            return round(max(0.0, min(100.0, 100.0 * busy / (total - prev_t))), 1)
+        if system == "Windows":
+            import ctypes
+            class FT(ctypes.Structure):
+                _fields_ = [("lo", ctypes.c_uint32), ("hi", ctypes.c_uint32)]
+            idle_t, kern_t, user_t = FT(), FT(), FT()
+            if not ctypes.windll.kernel32.GetSystemTimes(
+                    ctypes.byref(idle_t), ctypes.byref(kern_t), ctypes.byref(user_t)):
+                return None
+            def ticks(t):
+                return (t.hi << 32) | t.lo
+            total = ticks(kern_t) + ticks(user_t)
+            idle = ticks(idle_t)
+            prev_t, prev_i = _CPU_PREV["total"], _CPU_PREV["idle"]
+            _CPU_PREV["total"], _CPU_PREV["idle"] = total, idle
+            if prev_t is None or total <= prev_t:
+                return None
+            busy = (total - prev_t) - (idle - prev_i)
+            return round(max(0.0, min(100.0, 100.0 * busy / (total - prev_t))), 1)
+    except Exception:
+        return None
+    return None
+
+
+def maybe_self_update(target_url):
+    """Every ~10 min, adopt a newer reporter.py from the NUC and restart.
+
+    Only replaces this exact file, only when the download parses as Python
+    and differs, and only on the home LAN path the reporter already uses.
+    Any failure is silent: the old reporter keeps reporting.
+    """
+    global _LAST_SELF_UPDATE_CHECK
+    now = time.time()
+    if now - _LAST_SELF_UPDATE_CHECK < 600.0:
+        return
+    _LAST_SELF_UPDATE_CHECK = now
+    try:
+        path = os.path.abspath(__file__)
+        with urllib.request.urlopen(target_url.rstrip("/") + "/reporter.py", timeout=3.0) as resp:
+            new = resp.read()
+        if len(new) < 1000 or b"REPORTER_VERSION" not in new:
+            return
+        with open(path, "rb") as f:
+            old = f.read()
+        if hashlib.sha256(new).digest() == hashlib.sha256(old).digest():
+            return
+        compile(new.decode("utf-8"), path, "exec")
+        tmp = path + ".new"
+        with open(tmp, "wb") as f:
+            f.write(new)
+        os.replace(tmp, path)
+        os.execv(__import__("sys").executable, [__import__("sys").executable, "-u", path] + __import__("sys").argv[1:])
+    except Exception:
+        pass
 
 
 def get_macos_route_info():
@@ -117,12 +210,14 @@ def read_counters():
     return None
 
 
-def send_report(target_url, host_name, iface, rx, tx):
+def send_report(target_url, host_name, iface, rx, tx, cpu_pct=None):
     body = json.dumps({
         "host": host_name,
         "iface": iface,
         "rx_bytes": rx,
         "tx_bytes": tx,
+        "cpu_pct": cpu_pct,
+        "reporter_version": REPORTER_VERSION,
     }).encode("utf-8")
     req = urllib.request.Request(
         target_url.rstrip("/") + "/api/report",
@@ -152,7 +247,9 @@ def main():
                 continue
 
             iface, rx, tx = counters
-            ok = send_report(args.target, args.name, iface, rx, tx)
+            ok = send_report(args.target, args.name, iface, rx, tx, read_cpu_pct())
+            if ok and not args.once:
+                maybe_self_update(args.target)
             if args.once:
                 print("ok" if ok else "failed")
                 return

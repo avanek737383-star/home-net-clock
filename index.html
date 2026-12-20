@@ -66,17 +66,40 @@
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   }
 
-  .clock-pane {
-    width: 44%;
+  /* Andrew Dec 20 layout: clock up top-left, device list below it;
+     network graph upper-right (2/3 wide, 1/2 tall), CPU graph below it. */
+  .left-col {
+    width: 33%;
     margin-right: 14px;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex-direction: column;
+    flex-direction: column;
+  }
+  .right-col {
+    width: 67%;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex-direction: column;
+    flex-direction: column;
+  }
+  .clock-pane {
+    height: 54%;
     -webkit-align-items: center;
     align-items: center;
     -webkit-justify-content: space-between;
     justify-content: space-between;
   }
-
   .net-pane {
-    width: 56%;
+    height: 50%;
+    margin-bottom: 14px;
+    -webkit-justify-content: space-between;
+    justify-content: space-between;
+  }
+  .cpu-pane {
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-height: 0;
     -webkit-justify-content: space-between;
     justify-content: space-between;
   }
@@ -135,8 +158,8 @@
   #analog-clock {
     width: 100%;
     height: 100%;
-    max-width: 340px;
-    max-height: 340px;
+    max-width: 250px;
+    max-height: 250px;
   }
   .theme-light .dial-bg { fill: #f9fbfd; stroke: #cfd9e6; }
   .theme-dark .dial-bg { fill: #0d131f; stroke: #26354d; }
@@ -157,7 +180,7 @@
     width: 100%;
   }
   .digital-time {
-    font-size: 32px;
+    font-size: 27px;
     font-weight: 700;
     letter-spacing: -0.5px;
     line-height: 1.1;
@@ -197,11 +220,12 @@
     margin-top: 10px;
   }
   .metric-card {
-    width: 50%;
+    width: 33.333%;
     border-radius: 12px;
-    padding: 12px 14px;
+    padding: 8px 12px;
   }
   .metric-card-left { margin-right: 10px; }
+  .metric-card-mid { margin-right: 10px; }
   .theme-light .metric-card { background: #f5f8fc; border: 1px solid #e2eaf4; }
   .theme-dark .metric-card { background: #0d131f; border: 1px solid #1e2a3d; }
 
@@ -212,19 +236,25 @@
     justify-content: space-between;
     -webkit-align-items: center;
     align-items: center;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.9px;
+    letter-spacing: 0.4px;
     text-transform: uppercase;
+    white-space: nowrap;
   }
+  .metric-head span:last-child { margin-left: 8px; }
   .dot-down { color: #2563eb; }
   .theme-dark .dot-down { color: #38bdf8; }
   .dot-up { color: #059669; }
   .theme-dark .dot-up { color: #34d399; }
+  .dot-total { color: #9333ea; }
+  .theme-dark .dot-total { color: #c084fc; }
+  .dot-cpu { color: #f59e0b; }
+  .theme-dark .dot-cpu { color: #fbbf24; }
 
   .metric-val {
-    margin-top: 6px;
-    font-size: 32px;
+    margin-top: 3px;
+    font-size: 25px;
     font-weight: 800;
     letter-spacing: -0.6px;
     line-height: 1.05;
@@ -271,7 +301,7 @@
     flex: 1 1 auto;
     min-height: 105px;
   }
-  #traffic-chart {
+  #traffic-chart, #cpu-chart {
     position: absolute;
     top: 0;
     left: 0;
@@ -282,12 +312,16 @@
 
   /* Monitored Device Pills */
   .devices-card {
-    margin-top: 10px;
-    border-radius: 12px;
-    padding: 10px 12px;
+    margin-top: 14px;
+    border-radius: 18px;
+    padding: 12px 14px;
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
   }
-  .theme-light .devices-card { background: #f5f8fc; border: 1px solid #e2eaf4; }
-  .theme-dark .devices-card { background: #0d131f; border: 1px solid #1e2a3d; }
+  .theme-light .devices-card { background: #ffffff; border: 1px solid #dbe3ee; box-shadow: 0 8px 24px rgba(18,30,52,0.06); }
+  .theme-dark .devices-card { background: #121926; border: 1px solid #1f2b3f; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
 
   .devices-title {
     font-size: 10px;
@@ -298,25 +332,20 @@
     margin-bottom: 6px;
   }
 
-  .device-pills {
+  .device-pills { display: block; margin: 0; }
+  .device-pill {
+    margin: 0 0 5px 0;
+    padding: 7px 11px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
     display: -webkit-flex;
     display: flex;
-    -webkit-flex-wrap: wrap;
-    flex-wrap: wrap;
-    margin: -3px;
-  }
-  .device-pill {
-    margin: 3px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    display: -webkit-inline-flex;
-    display: inline-flex;
     -webkit-align-items: center;
     align-items: center;
     max-width: 100%;
   }
+  .pill-cpu { margin-left: auto; font-size: 11px; font-weight: 800; white-space: nowrap; padding-left: 8px; }
   .theme-light .device-pill {
     background: #ffffff;
     border: 1px solid #dbe4f0;
@@ -355,11 +384,7 @@
 
   /* Justified device entries (Dec 2026): card text justified, and the
      pill rows distributed across the full width instead of left-packed. */
-  .devices-card { text-align: justify; }
-  .device-pills {
-    -webkit-justify-content: space-between;
-    justify-content: space-between;
-  }
+  .devices-card { text-align: left; }
 
   /* Connection-lost overlay + Wi-Fi help (iPad display resilience) */
   .help-btn { margin-top: 10px; }
@@ -406,12 +431,13 @@
       height: auto;
       padding: 10px;
     }
-    .pane {
+    .pane, .left-col, .right-col {
       width: 100% !important;
       height: auto;
       margin-right: 0 !important;
       margin-bottom: 12px;
     }
+    .left-col, .right-col { display: block; }
     #analog-clock { max-width: 230px; max-height: 230px; }
     .canvas-wrap { min-height: 150px; }
   }
@@ -429,14 +455,11 @@
 })();
 </script>
 <div class="app">
-  <!-- LEFT HALF: ANALOG CLOCK -->
-  <div class="pane clock-pane">
-    <div class="pane-top">
-      <span class="label-caps">Local Time</span>
-    </div>
-
-    <div class="clock-wrap">
-      <svg id="analog-clock" viewBox="0 0 320 320">
+  <div class="left-col">
+    <div class="pane clock-pane">
+      <div class="pane-top"><span class="label-caps">Local Time</span></div>
+      <div class="clock-wrap">
+        <svg id="analog-clock" viewBox="0 0 320 320">
         <circle class="dial-bg" cx="160" cy="160" r="148" stroke-width="3"></circle>
         <g id="clock-ticks"></g>
         <text class="dial-num" x="160" y="54" text-anchor="middle" font-size="22" font-weight="700">12</text>
@@ -450,60 +473,78 @@
         <circle class="center-dot" cx="160" cy="160" r="6"></circle>
         <circle fill="#ef4444" cx="160" cy="160" r="3"></circle>
       </svg>
+      </div>
+      <div class="clock-footer">
+        <div id="digital-time" class="digital-time">--:--:--</div>
+        <div id="digital-date" class="digital-date">Loading date...</div>
+        <div><button id="help-btn" class="pill-btn help-btn" type="button">WI-FI HELP</button></div>
+      </div>
     </div>
-
-    <div class="clock-footer">
-      <div id="digital-time" class="digital-time">--:--:--</div>
-      <div id="digital-date" class="digital-date">Loading date...</div>
-      <div><button id="help-btn" class="pill-btn help-btn" type="button">WI-FI HELP</button></div>
+    <div class="devices-card">
+      <div class="devices-title">Devices &middot; color = CPU line</div>
+      <div id="device-pills" class="device-pills">
+        <span class="device-pill"><span class="pill-dot pill-dot-idle"></span><span class="pill-name">Loading devices...</span></span>
+      </div>
     </div>
   </div>
 
-  <!-- RIGHT HALF: MY GLPI DEVICES ONLY -->
-  <div class="pane net-pane">
-    <div class="pane-top">
-      <span class="label-caps">My Devices · GLPI Total</span>
-      <div class="badges">
-        <span id="rep-badge" class="badge badge-ok">-- LIVE</span>
-        <span id="load-badge" class="badge badge-muted">IDLE</span>
-      </div>
-    </div>
-
-    <div class="metrics-row">
-      <div class="metric-card metric-card-left">
-        <div class="metric-head">
-          <span class="dot-down">&#9660; Download</span>
-          <span id="peak-down">Peak --</span>
+  <div class="right-col">
+    <div class="pane net-pane">
+      <div class="pane-top">
+        <span class="label-caps">Network &middot; GLPI Total</span>
+        <div class="badges">
+          <span id="rep-badge" class="badge badge-ok">-- LIVE</span>
+          <span id="load-badge" class="badge badge-muted">IDLE</span>
         </div>
-        <div class="metric-val"><span id="glpi-down">0.0</span><span class="metric-unit">Mbps</span></div>
       </div>
-
-      <div class="metric-card">
-        <div class="metric-head">
-          <span class="dot-up">&#9650; Upload</span>
-          <span id="peak-up">Peak --</span>
+      <div class="metrics-row">
+        <div class="metric-card metric-card-left">
+          <div class="metric-head"><span class="dot-down">&#9660; Download</span><span id="peak-down">Peak --</span></div>
+          <div class="metric-val"><span id="glpi-down">0.0</span><span class="metric-unit">Mbps</span></div>
         </div>
-        <div class="metric-val"><span id="glpi-up">0.0</span><span class="metric-unit">Mbps</span></div>
+        <div class="metric-card metric-card-mid">
+          <div class="metric-head"><span class="dot-up">&#9650; Upload</span><span id="peak-up">Peak --</span></div>
+          <div class="metric-val"><span id="glpi-up">0.0</span><span class="metric-unit">Mbps</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head"><span class="dot-total">&#9632; Total Bandwidth</span><span id="peak-total">Peak --</span></div>
+          <div class="metric-val"><span id="glpi-total">0.0</span><span class="metric-unit">Mbps</span></div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span style="opacity:0.75;">Throughput (last 90s, scrolling)</span>
+          <span>
+            <span class="legend-item dot-down">&#9632; Download</span>
+            <span class="legend-item dot-up">&#9632; Upload</span>
+            <span class="legend-item dot-total">&#9632; Total</span>
+          </span>
+        </div>
+        <div class="canvas-wrap"><canvas id="traffic-chart"></canvas></div>
       </div>
     </div>
 
-    <div class="chart-card">
-      <div class="chart-head">
-        <span style="opacity:0.75;">GLPI Total (Last 90s)</span>
-        <span>
-          <span class="legend-item dot-down">&#9632; Download</span>
-          <span class="legend-item dot-up">&#9632; Upload</span>
-        </span>
+    <div class="pane cpu-pane">
+      <div class="pane-top">
+        <span class="label-caps">CPU Usage</span>
+        <div class="badges"><span id="cpu-badge" class="badge badge-muted">-- reporting</span></div>
       </div>
-      <div class="canvas-wrap">
-        <canvas id="traffic-chart"></canvas>
+      <div class="metrics-row">
+        <div class="metric-card metric-card-left">
+          <div class="metric-head"><span class="dot-cpu">&#9632; Total CPU (fleet avg)</span></div>
+          <div class="metric-val"><span id="cpu-total">--</span><span class="metric-unit">%</span></div>
+        </div>
+        <div class="metric-card" style="width:66.666%;">
+          <div class="metric-head"><span style="opacity:0.75;">Per-device lines match the colors under the clock</span></div>
+          <div class="metric-val" style="font-size:15px;font-weight:600;opacity:0.8;">Thick line = total &middot; thin = each device</div>
+        </div>
       </div>
-    </div>
-
-    <div class="devices-card">
-      <div class="devices-title">Monitored GLPI Devices</div>
-      <div id="device-pills" class="device-pills">
-        <span class="device-pill"><span class="pill-dot pill-dot-idle"></span><span class="pill-name">Loading devices...</span></span>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span style="opacity:0.75;">CPU % (last 90s, scrolling)</span>
+          <span><span class="legend-item dot-cpu">&#9632; Total</span></span>
+        </div>
+        <div class="canvas-wrap"><canvas id="cpu-chart"></canvas></div>
       </div>
     </div>
   </div>
@@ -534,8 +575,12 @@
 
 <script>
 (function () {
-  var UI_VERSION = "8";
+  var UI_VERSION = "9";
   var latestData = null;
+  var DEVICE_COLORS = ["#f59e0b", "#38bdf8", "#34d399", "#f472b6",
+                       "#a78bfa", "#facc15", "#fb7185", "#2dd4bf",
+                       "#60a5fa", "#4ade80", "#e879f9", "#fbbf24"];
+  var netScale = 4, cpuScale = 25;  // smoothed y-axis maxima (no jumpy rescale)
   var failStreak = 0;
   var connLost = false;
 
@@ -592,9 +637,7 @@
     var targetClass = useDark ? "theme-dark" : "theme-light";
     if (document.body.className !== targetClass) {
       document.body.className = targetClass;
-      if (latestData) {
-        drawChart(latestData.history || []);
-      }
+      if (latestData) { drawCharts(); }
     }
   }
 
@@ -641,134 +684,189 @@
       .replace(/>/g, "&gt;");
   }
 
-  function drawChart(history) {
-    var canvas = document.getElementById("traffic-chart");
-    if (!canvas || !canvas.parentNode) return;
+  // Whole-graph scrolling (Andrew, Dec 20): every sample is placed by its
+  // real timestamp against "now", and the vertical gridlines sit on
+  // absolute 15-second boundaries -- so lines, grid, and time labels all
+  // glide left together between the 2-second polls instead of the lines
+  // jumping inside a fixed grid. The newest value is held flat to the
+  // right edge so the trace always reaches "now".
+  var WINDOW_SEC = 90;
+
+  function chartGeom(canvas) {
+    if (!canvas || !canvas.parentNode) return null;
     var rect = canvas.parentNode.getBoundingClientRect();
     var w = Math.max(120, Math.floor(rect.width));
-    var h = Math.max(95, Math.floor(rect.height));
+    var h = Math.max(80, Math.floor(rect.height));
     var dpr = window.devicePixelRatio || 1;
-
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
     }
-
     var ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h, padL: 36, padR: 10, padT: 8, padB: 16,
+             cw: w - 46, ch: h - 24 };
+  }
 
+  function drawGrid(g, maxVal, unit, nowSec) {
     var isDark = document.body.className.indexOf("theme-dark") !== -1;
     var gridColor = isDark ? "rgba(148, 163, 184, 0.25)" : "rgba(100, 116, 139, 0.24)";
     var labelColor = isDark ? "#8aa0bf" : "#5c6f8a";
-    var downColor = isDark ? "#38bdf8" : "#2563eb";
-    var downFill = isDark ? "rgba(56, 189, 248, 0.20)" : "rgba(37, 99, 235, 0.15)";
-    var upColor = isDark ? "#34d399" : "#059669";
-
-    var padL = 36;
-    var padR = 10;
-    var padT = 8;
-    var padB = 16;
-    var cw = w - padL - padR;
-    var ch = h - padT - padB;
-
-    var maxVal = 4;
-    var i;
-    for (i = 0; i < history.length; i++) {
-      if (history[i].gd > maxVal) maxVal = history[i].gd;
-      if (history[i].gu > maxVal) maxVal = history[i].gu;
-    }
-    maxVal = Math.ceil(maxVal * 1.15);
-    if (maxVal < 4) maxVal = 4;
-
-    // Horizontal gridlines (0%, 25%, 50%, 75%, 100%)
+    var ctx = g.ctx, i, frac, gy;
     ctx.font = "600 10px -apple-system, sans-serif";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
-
-    var hSteps = [0, 0.25, 0.5, 0.75, 1];
-    for (i = 0; i < hSteps.length; i++) {
-      var frac = hSteps[i];
-      var gy = Math.round(padT + ch * (1 - frac)) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(padL, gy);
-      ctx.lineTo(w - padR, gy);
-      ctx.stroke();
-
-      var valLabel = maxVal * frac;
-      var txt = valLabel >= 10 ? Math.round(valLabel) : valLabel.toFixed(1).replace(/\.0$/, "");
+    var steps = [0, 0.25, 0.5, 0.75, 1];
+    for (i = 0; i < steps.length; i++) {
+      frac = steps[i];
+      gy = Math.round(g.padT + g.ch * (1 - frac)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(g.padL, gy); ctx.lineTo(g.w - g.padR, gy); ctx.stroke();
+      var v = maxVal * frac;
+      var txt = v >= 10 ? "" + Math.round(v) : v.toFixed(1).replace(/\.0$/, "");
       ctx.fillStyle = labelColor;
-      ctx.fillText(txt + "M", padL - 5, gy);
+      ctx.fillText(txt + unit, g.padL - 5, gy);
     }
-
-    // Vertical gridlines (6 segments across 90s)
-    var vCols = 6;
-    var vLabels = ["-90s", "", "-60s", "", "-30s", "", "now"];
+    // Vertical lines on absolute 15s boundaries: they scroll with the data.
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    for (i = 0; i <= vCols; i++) {
-      var gx = Math.round(padL + (cw * i) / vCols) + 0.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.padL, 0, g.cw + g.padR, g.h);
+    ctx.clip();
+    var first = Math.ceil((nowSec - WINDOW_SEC) / 15) * 15;
+    for (var t = first; t <= nowSec + 15; t += 15) {
+      var gx = g.padL + g.cw - ((nowSec - t) / WINDOW_SEC) * g.cw;
+      if (gx < g.padL - 1 || gx > g.w - g.padR + 1) continue;
       ctx.strokeStyle = gridColor;
       ctx.beginPath();
-      ctx.moveTo(gx, padT);
-      ctx.lineTo(gx, padT + ch);
+      ctx.moveTo(Math.round(gx) + 0.5, g.padT);
+      ctx.lineTo(Math.round(gx) + 0.5, g.padT + g.ch);
       ctx.stroke();
-
-      if (vLabels[i]) {
+      var ago = Math.round(nowSec - t);
+      if (ago >= 0 && ago <= WINDOW_SEC) {
         ctx.fillStyle = labelColor;
-        var lx = (i === vCols) ? (gx - 9) : (i === 0 ? gx + 9 : gx);
-        ctx.fillText(vLabels[i], lx, padT + ch + 3);
+        ctx.fillText(ago === 0 ? "now" : "-" + ago + "s",
+                     Math.max(g.padL + 12, Math.min(g.w - g.padR - 12, gx)),
+                     g.padT + g.ch + 3);
+      }
+    }
+    ctx.restore();
+    return labelColor;
+  }
+
+  function traceLine(g, history, nowSec, maxVal, valueOf, color, width, fill) {
+    var ctx = g.ctx, pts = [], i, v;
+    for (i = 0; i < history.length; i++) {
+      v = valueOf(history[i]);
+      if (v === null || typeof v === "undefined") continue;
+      var x = g.padL + g.cw - ((nowSec - history[i].t) / WINDOW_SEC) * g.cw;
+      if (x < g.padL - 30) continue;
+      var y = g.padT + g.ch - (Math.min(v, maxVal) / maxVal) * g.ch;
+      pts.push([x, y]);
+    }
+    if (pts.length < 1) return;
+    // Hold the newest value flat to "now" so scrolling is continuous.
+    pts.push([g.padL + g.cw, pts[pts.length - 1][1]]);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.padL, g.padT - 2, g.cw, g.ch + 4);
+    ctx.clip();
+    if (fill) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], g.padT + g.ch);
+      for (i = 0; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.lineTo(pts[pts.length - 1][0], g.padT + g.ch);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    for (i = 0; i < pts.length; i++) {
+      if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+      else ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function smoothScale(current, target) {
+    // Grow fast, shrink slow: spikes stay visible, axis never jitters.
+    if (target > current) return current + (target - current) * 0.35;
+    return current + (target - current) * 0.02;
+  }
+
+  function drawCharts() {
+    if (!latestData) return;
+    var history = latestData.history || [];
+    var nowSec = new Date().getTime() / 1000;
+    var isDark = document.body.className.indexOf("theme-dark") !== -1;
+    var i, v;
+
+    // --- Network: download, upload, purple total bandwidth ---
+    var g = chartGeom(document.getElementById("traffic-chart"));
+    if (g) {
+      var target = 4;
+      for (i = 0; i < history.length; i++) {
+        v = history[i].gt;
+        if (typeof v !== "number") v = (history[i].gd || 0) + (history[i].gu || 0);
+        if (v > target) target = v;
+      }
+      netScale = smoothScale(netScale, Math.max(4, target * 1.15));
+      var labelColor = drawGrid(g, netScale, "M", nowSec);
+      if (history.length < 2) {
+        g.ctx.fillStyle = labelColor;
+        g.ctx.textAlign = "center"; g.ctx.textBaseline = "middle";
+        g.ctx.fillText("Collecting samples...", g.padL + g.cw / 2, g.padT + g.ch / 2);
+      } else {
+        traceLine(g, history, nowSec, netScale, function (h) { return h.gd; },
+                  isDark ? "#38bdf8" : "#2563eb", 2.4,
+                  isDark ? "rgba(56,189,248,0.18)" : "rgba(37,99,235,0.13)");
+        traceLine(g, history, nowSec, netScale, function (h) { return h.gu; },
+                  isDark ? "#34d399" : "#059669", 2.2, null);
+        traceLine(g, history, nowSec, netScale, function (h) {
+                    return typeof h.gt === "number" ? h.gt : (h.gd || 0) + (h.gu || 0);
+                  }, isDark ? "#c084fc" : "#9333ea", 2.8, null);
       }
     }
 
-    if (!history || history.length < 2) {
-      ctx.fillStyle = labelColor;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Collecting GLPI samples...", padL + cw / 2, padT + ch / 2);
-      return;
+    // --- CPU: thin color-coded per-device lines + thick total ---
+    var cg = chartGeom(document.getElementById("cpu-chart"));
+    if (cg) {
+      var cpuTarget = 25;
+      for (i = 0; i < history.length; i++) {
+        if (typeof history[i].cpu_total === "number" &&
+            history[i].cpu_total > cpuTarget) cpuTarget = history[i].cpu_total;
+        var cpu = history[i].cpu || {};
+        for (var name in cpu) {
+          if (cpu[name] > cpuTarget) cpuTarget = cpu[name];
+        }
+      }
+      cpuScale = smoothScale(cpuScale, Math.min(100, Math.max(25, cpuTarget * 1.15)));
+      var clabel = drawGrid(cg, cpuScale, "%", nowSec);
+      var devices = latestData.devices || [];
+      var anyCpu = false;
+      for (i = 0; i < devices.length; i++) {
+        (function (idx, devName) {
+          traceLine(cg, history, nowSec, cpuScale, function (h) {
+            return (h.cpu && typeof h.cpu[devName] === "number") ? h.cpu[devName] : null;
+          }, DEVICE_COLORS[idx % DEVICE_COLORS.length], 1.8, null);
+        })(i, devices[i].name);
+        if (typeof devices[i].cpu_pct === "number") anyCpu = true;
+      }
+      traceLine(cg, history, nowSec, cpuScale, function (h) { return h.cpu_total; },
+                isDark ? "#fbbf24" : "#d97706", 3.2, null);
+      if (!anyCpu) {
+        cg.ctx.fillStyle = clabel;
+        cg.ctx.textAlign = "center"; cg.ctx.textBaseline = "middle";
+        cg.ctx.fillText("Waiting for CPU reporters...", cg.padL + cg.cw / 2, cg.padT + cg.ch / 2);
+      }
     }
-
-    var n = history.length;
-    function xAt(idx) {
-      return padL + (idx / (n - 1)) * cw;
-    }
-    function yAt(val) {
-      return padT + ch - (Math.min(val, maxVal) / maxVal) * ch;
-    }
-
-    // Rolled-up Download filled area
-    ctx.beginPath();
-    ctx.moveTo(xAt(0), yAt(0));
-    for (i = 0; i < n; i++) {
-      ctx.lineTo(xAt(i), yAt(history[i].gd));
-    }
-    ctx.lineTo(xAt(n - 1), yAt(0));
-    ctx.closePath();
-    ctx.fillStyle = downFill;
-    ctx.fill();
-
-    // Rolled-up Download solid line
-    ctx.beginPath();
-    for (i = 0; i < n; i++) {
-      if (i === 0) ctx.moveTo(xAt(i), yAt(history[i].gd));
-      else ctx.lineTo(xAt(i), yAt(history[i].gd));
-    }
-    ctx.strokeStyle = downColor;
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
-
-    // Rolled-up Upload solid line
-    ctx.beginPath();
-    for (i = 0; i < n; i++) {
-      if (i === 0) ctx.moveTo(xAt(i), yAt(history[i].gu));
-      else ctx.lineTo(xAt(i), yAt(history[i].gu));
-    }
-    ctx.strokeStyle = upColor;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
   }
 
   function reloadOnceForVersion(version) {
@@ -796,6 +894,14 @@
     document.getElementById("glpi-up").textContent = fmtMbps(data.glpi_up_mbps);
     document.getElementById("peak-down").textContent = "Peak " + fmtMbps(data.peak_glpi_down_mbps);
     document.getElementById("peak-up").textContent = "Peak " + fmtMbps(data.peak_glpi_up_mbps);
+    var totalMbpsNow = (typeof data.glpi_total_mbps === "number")
+      ? data.glpi_total_mbps : (data.glpi_down_mbps || 0) + (data.glpi_up_mbps || 0);
+    document.getElementById("glpi-total").textContent = fmtMbps(totalMbpsNow);
+    document.getElementById("peak-total").textContent = "Peak " + fmtMbps(data.peak_glpi_total_mbps);
+    document.getElementById("cpu-total").textContent =
+      (typeof data.cpu_total_pct === "number") ? data.cpu_total_pct.toFixed(1) : "--";
+    document.getElementById("cpu-badge").textContent =
+      (data.cpu_reporting_count || 0) + " reporting CPU";
 
     var repCount = data.reporting_count || 1;
     var repBadge = document.getElementById("rep-badge");
@@ -823,12 +929,13 @@
     var html = "";
     for (var i = 0; i < devices.length; i++) {
       var d = devices[i];
-      var active = ((d.down_mbps || 0) + (d.up_mbps || 0)) >= 0.1;
-      var dotClass = active ? "pill-dot pill-dot-live" : "pill-dot pill-dot-idle";
+      var color = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      var cpuTxt = (typeof d.cpu_pct === "number") ? d.cpu_pct.toFixed(0) + "%" : "--";
       html +=
         '<span class="device-pill' + (d.reporting ? '' : ' device-pill-offline') + '">' +
-          '<span class="' + dotClass + '"></span>' +
+          '<span class="pill-dot" style="background:' + color + '"></span>' +
           '<span class="pill-name">' + escapeHtml(d.name) + '</span>' +
+          '<span class="pill-cpu" style="color:' + color + '">' + cpuTxt + '</span>' +
         '</span>';
     }
     if (!html) {
@@ -836,7 +943,7 @@
     }
     pillsEl.innerHTML = html;
 
-    drawChart(data.history || []);
+    drawCharts();
     if (versionMismatch) {
       reloadOnceForVersion(data.ui_version);
     }
@@ -896,9 +1003,20 @@
   document.getElementById("conn-help-btn").onclick = showHelp;
   document.getElementById("help-close-btn").onclick = hideHelp;
 
-  window.onresize = function () {
-    if (latestData) drawChart(latestData.history || []);
-  };
+  window.onresize = function () { drawCharts(); };
+
+  // Smooth whole-graph scrolling between 2s polls (~15fps is plenty on
+  // the old iPad and keeps CPU use low).
+  var lastDraw = 0;
+  function animateCharts(ts) {
+    if (!lastDraw || ts - lastDraw >= 66) {
+      lastDraw = ts;
+      drawCharts();
+    }
+    if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
+  }
+  if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
+  else setInterval(drawCharts, 100);
 
   buildClockTicks();
   updateClock();

@@ -164,6 +164,11 @@ STATE = {
     "nuc_up_mbps": 0.0,
     "peak_glpi_down_mbps": 0.0,
     "peak_glpi_up_mbps": 0.0,
+    "glpi_total_mbps": 0.0,
+    "peak_glpi_total_mbps": 0.0,
+    "cpu_total_pct": None,
+    "cpu_reporting_count": 0,
+    "poll_interval_sec": 2.0,
     "reporting_count": 1,
     "glpi_computers": 0,
     "glpi_lan_live": 0,
@@ -197,6 +202,51 @@ def read_eth0_bytes():
     with open("/sys/class/net/eth0/statistics/tx_bytes", "r", encoding="utf-8") as f:
         tx = int(f.read().strip())
     return rx, tx
+
+
+_NUC_CPU_PREV = {"total": None, "idle": None}
+
+
+def parse_cpu_stat_line(line):
+    """(total_jiffies, idle_jiffies) from a /proc/stat aggregate cpu line."""
+    parts = line.split()
+    if not parts or parts[0] != "cpu":
+        return None
+    vals = [int(x) for x in parts[1:]]
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)  # idle + iowait
+    return sum(vals), idle
+
+
+def cpu_pct_from_deltas(prev_total, prev_idle, total, idle):
+    if prev_total is None or total <= prev_total:
+        return None
+    busy = (total - prev_total) - (idle - prev_idle)
+    return round(max(0.0, min(100.0, 100.0 * busy / (total - prev_total))), 1)
+
+
+def read_nuc_cpu_pct():
+    """NUC CPU % since the previous collector tick (2s), via /proc/stat."""
+    try:
+        with open("/proc/stat", "r", encoding="utf-8") as f:
+            parsed = parse_cpu_stat_line(f.readline())
+    except Exception:
+        return None
+    if not parsed:
+        return None
+    total, idle = parsed
+    pct = cpu_pct_from_deltas(_NUC_CPU_PREV["total"], _NUC_CPU_PREV["idle"], total, idle)
+    _NUC_CPU_PREV["total"], _NUC_CPU_PREV["idle"] = total, idle
+    return pct
+
+
+def clean_cpu_pct(value):
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        return None
+    if pct != pct or pct < 0:  # NaN / negative
+        return None
+    return round(min(100.0, pct), 1)
 
 
 def read_glpi_password():
@@ -452,12 +502,21 @@ def scrape_node_exporter_target(ip, cname):
 
     rx_total = 0
     tx_total = 0
+    cpu_total = 0.0
+    cpu_idle = 0.0
     found = False
     rx_pat = re.compile(r'^node_network_receive_bytes_total\{[^}]*device="([^"]+)"[^}]*\}\s+([0-9eE.+_-]+)')
     tx_pat = re.compile(r'^node_network_transmit_bytes_total\{[^}]*device="([^"]+)"[^}]*\}\s+([0-9eE.+_-]+)')
     skip_ifaces = ("lo", "docker0", "tailscale0", "utun", "awdl", "llw")
 
+    cpu_pat = re.compile(r'^node_cpu_seconds_total\{[^}]*mode="([^"]+)"[^}]*\}\s+([0-9eE.+_-]+)')
     for line in text.splitlines():
+        cm = cpu_pat.match(line)
+        if cm:
+            cpu_total += float(cm.group(2))
+            if cm.group(1) in ("idle", "iowait"):
+                cpu_idle += float(cm.group(2))
+            continue
         m = rx_pat.match(line)
         if m:
             dev = m.group(1)
@@ -474,7 +533,7 @@ def scrape_node_exporter_target(ip, cname):
 
     if not found:
         return None
-    return (cname, ip, rx_total, tx_total)
+    return (cname, ip, rx_total, tx_total, cpu_total, cpu_idle)
 
 
 def poll_node_exporters(reachable_lan_ips, active_push_names):
@@ -493,7 +552,7 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                 results.append(res)
 
     with STATE_LOCK:
-        for cname, ip, rx, tx in results:
+        for cname, ip, rx, tx, cpu_total, cpu_idle in results:
             rec = NODE_EXPORTER_STATE.get(cname)
             if rec is None:
                 NODE_EXPORTER_STATE[cname] = {
@@ -504,6 +563,9 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                     "prev_ts": now,
                     "down_mbps": 0.0,
                     "up_mbps": 0.0,
+                    "cpu_pct": None,
+                    "prev_cpu_total": cpu_total,
+                    "prev_cpu_idle": cpu_idle,
                     "last_seen": now,
                     "source": "node_exporter",
                 }
@@ -515,6 +577,12 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                 else:
                     rec["down_mbps"] = 0.0
                     rec["up_mbps"] = 0.0
+                if cpu_total > rec.get("prev_cpu_total", 0):
+                    rec["cpu_pct"] = cpu_pct_from_deltas(
+                        rec.get("prev_cpu_total"), rec.get("prev_cpu_idle", 0),
+                        cpu_total, cpu_idle)
+                rec["prev_cpu_total"] = cpu_total
+                rec["prev_cpu_idle"] = cpu_idle
                 rec["prev_rx"] = rx
                 rec["prev_tx"] = tx
                 rec["prev_ts"] = now
@@ -539,6 +607,7 @@ def handle_remote_report(payload, remote_ip):
         return False
 
     cname = GLPI_CACHE["ip_map"].get(remote_ip) or raw_host
+    cpu_pct = clean_cpu_pct(payload.get("cpu_pct"))
     now = time.time()
 
     with STATE_LOCK:
@@ -553,6 +622,7 @@ def handle_remote_report(payload, remote_ip):
                 "prev_ts": now,
                 "down_mbps": 0.0,
                 "up_mbps": 0.0,
+                "cpu_pct": cpu_pct,
                 "last_seen": now,
                 "source": "reporter",
             }
@@ -564,6 +634,8 @@ def handle_remote_report(payload, remote_ip):
             else:
                 rec["down_mbps"] = 0.0
                 rec["up_mbps"] = 0.0
+            if cpu_pct is not None:
+                rec["cpu_pct"] = cpu_pct
             rec["prev_rx"] = rx
             rec["prev_tx"] = tx
             rec["prev_ts"] = now
@@ -608,6 +680,7 @@ def collector_loop():
             prev_nuc_rx = nuc_rx
             prev_nuc_tx = nuc_tx
         prev_ts = now
+        nuc_cpu_pct = read_nuc_cpu_pct()
 
         with STATE_LOCK:
             active_push = {
@@ -632,17 +705,7 @@ def collector_loop():
             glpi_down = round(nuc_down_mbps + sum(d["down_mbps"] for d in combined_remote.values()), 2)
             glpi_up = round(nuc_up_mbps + sum(d["up_mbps"] for d in combined_remote.values()), 2)
 
-            HISTORY.append({
-                "t": int(now),
-                "gd": glpi_down,
-                "gu": glpi_up,
-                "nd": nuc_down_mbps,
-                "nu": nuc_up_mbps,
-            })
-
-            hist_list = list(HISTORY)
-            peak_gd = round(max((h["gd"] for h in hist_list), default=0.0), 2)
-            peak_gu = round(max((h["gu"] for h in hist_list), default=0.0), 2)
+            glpi_total = round(glpi_down + glpi_up, 2)
 
             adguard_names = ADGUARD_CACHE["per_name"]
             # All GLPI devices, fixed GLPI-id order, always visible.
@@ -652,17 +715,19 @@ def collector_loop():
                 name = comp["name"]; model = comp.get("model", "")
                 if name == NUC_NAME:
                     down, up, reporting, ago = nuc_down_mbps, nuc_up_mbps, True, 0
+                    cpu_pct = nuc_cpu_pct
                 elif name in combined_remote:
                     rec = combined_remote[name]
                     down, up, reporting = rec["down_mbps"], rec["up_mbps"], True
+                    cpu_pct = rec.get("cpu_pct")
                     ago = max(0, int(now - rec["last_seen"]))
                 else:
-                    down, up, ago = None, None, None
+                    down, up, ago, cpu_pct = None, None, None, None
                     reporting = name in GLPI_CACHE.get("live_names", set())
                 dns = adguard_names.get(name, {})
                 device_rows.append({
                     "name": friendly_name(name, model),
-                    "down_mbps": down, "up_mbps": up,
+                    "down_mbps": down, "up_mbps": up, "cpu_pct": cpu_pct,
                     "queries": dns.get("queries", 0),
                     "reporting": reporting, "ago_sec": ago,
                 })
@@ -674,9 +739,30 @@ def collector_loop():
                 rec = combined_remote[name]
                 device_rows.append({
                     "name": friendly_name(name, ""), "down_mbps": rec["down_mbps"],
-                    "up_mbps": rec["up_mbps"], "queries": 0, "reporting": True,
+                    "up_mbps": rec["up_mbps"], "cpu_pct": rec.get("cpu_pct"),
+                    "queries": 0, "reporting": True,
                     "ago_sec": max(0, int(now - rec["last_seen"])),
                 })
+
+            cpu_by_name = {d["name"]: d["cpu_pct"] for d in device_rows
+                           if d.get("cpu_pct") is not None}
+            cpu_total_pct = (round(sum(cpu_by_name.values()) / len(cpu_by_name), 1)
+                             if cpu_by_name else None)
+            HISTORY.append({
+                "t": round(now, 1),
+                "gd": glpi_down,
+                "gu": glpi_up,
+                "gt": glpi_total,
+                "nd": nuc_down_mbps,
+                "nu": nuc_up_mbps,
+                "cpu": cpu_by_name,
+                "cpu_total": cpu_total_pct,
+            })
+            hist_list = list(HISTORY)
+            peak_gd = round(max((h["gd"] for h in hist_list), default=0.0), 2)
+            peak_gu = round(max((h["gu"] for h in hist_list), default=0.0), 2)
+            peak_gt = round(max((h.get("gt", h["gd"] + h["gu"]) for h in hist_list),
+                                default=0.0), 2)
 
             sunrise_ep, sunset_ep = sun_times_local()
             is_dark = auto_dark_now()
@@ -693,6 +779,10 @@ def collector_loop():
                 "nuc_up_mbps": nuc_up_mbps,
                 "peak_glpi_down_mbps": peak_gd,
                 "peak_glpi_up_mbps": peak_gu,
+                "glpi_total_mbps": glpi_total,
+                "peak_glpi_total_mbps": peak_gt,
+                "cpu_total_pct": cpu_total_pct,
+                "cpu_reporting_count": len(cpu_by_name),
                 "reporting_count": 1 + len(combined_remote),
                 "glpi_computers": GLPI_CACHE["computers"],
                 "glpi_lan_live": GLPI_CACHE["glpi_lan_live"],

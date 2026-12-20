@@ -8,11 +8,19 @@ while ($true) {
 
     if ($nic) {
       $st = $nic.GetIPStatistics()
+      $cpuPct = $null
+      try {
+        $cpuPct = [math]::Round((Get-Counter '\Processor(_Total)\% Processor Time' -ErrorAction Stop).CounterSamples[0].CookedValue, 1)
+        if ($cpuPct -gt 100) { $cpuPct = 100 }
+        if ($cpuPct -lt 0) { $cpuPct = 0 }
+      } catch {}
       $body = @{
         host = $hostName
         iface = $nic.Name
         rx_bytes = [int64]$st.BytesReceived
         tx_bytes = [int64]$st.BytesSent
+        cpu_pct = $cpuPct
+        reporter_version = '1.2.0'
       } | ConvertTo-Json -Compress
       $res = Invoke-RestMethod -Uri 'http://192.168.0.202:8104/api/report' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 1
       if ($res.service -eq 'home-net-clock') {
