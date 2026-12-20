@@ -35,6 +35,67 @@ def test_reporters_send_cpu():
     assert 'cpu_pct = $cpuPct' in ps1
     assert srv.POLL_INTERVAL==2.0
 
+
+# --- v1.3.0 lifetime totals ---
+import json as _json, tempfile as _tempfile
+_lspec=importlib.util.spec_from_file_location("hnc_lifetime", os.path.join(BASE,"lifetime.py"))
+lt=importlib.util.module_from_spec(_lspec); _lspec.loader.exec_module(lt)
+_pspec=importlib.util.spec_from_file_location("hnc_publish", os.path.join(BASE,"publish_totals.py"))
+pub=importlib.util.module_from_spec(_pspec); _pspec.loader.exec_module(pub)
+
+def test_counter_delta_rules():
+    assert lt.counter_delta(None,100,2.0) is None          # first sighting = baseline
+    assert lt.counter_delta(100,300,2.0)==200
+    assert lt.counter_delta(100,300,60.0) is None          # long gap: unobserved
+    assert lt.counter_delta(100,50,2.0) is None            # reset/reboot
+    assert lt.counter_delta(2**32-100,50,2.0)==150         # 32-bit wrap
+    assert lt.counter_delta(0,10**12,2.0) is None          # implausible jump
+
+def test_lifetime_accumulation_and_persistence():
+    with _tempfile.TemporaryDirectory() as d:
+        path=os.path.join(d,"lifetime.json")
+        t=lt.LifetimeTotals(path, now=1000000)
+        t.note_monitored(2.0); t.note_monitored(999.0)     # tick credit capped
+        assert t.snapshot()["monitored_seconds"]==12.0
+        t.note_network("host-a","Device A",1000,500,3000,1500,2.0,now=1000002)
+        t.note_network("host-a","Device A",3000,1500,10,10,2.0,now=1000004)  # reset
+        # 50% busy, 4 cores, 2.4 GHz, 2s -> 0.5*4*2.4e9*2 cycles
+        t.note_cpu("host-a","Device A",50.0,4,2.4,"test",2.0,now=1000004)
+        # No GHz reported: CPU time counts, cycles do not (never invented)
+        t.note_cpu("host-b","Device B",25.0,8,None,None,2.0,now=1000004)
+        snap=t.snapshot()
+        assert snap["fleet"]["download_bytes"]==2000 and snap["fleet"]["upload_bytes"]==1000
+        assert snap["fleet"]["combined_bytes"]==3000
+        assert abs(snap["fleet"]["estimated_cycles"]-9.6e9)<1
+        assert abs(snap["fleet"]["ghz_seconds_capacity"]-19.2)<1e-9
+        assert snap["fleet"]["avg_ghz_per_core"]==2.4
+        assert snap["fleet"]["devices_with_cycles"]==1
+        assert snap["fleet"]["devices_with_cpu_time"]==2
+        assert snap["fleet"]["counter_resets"]==1
+        assert "host-a" not in _json.dumps(snap)           # internal names never publish
+        assert t.save(force=True)
+        t2=lt.LifetimeTotals(path)                          # survives restart
+        assert t2.snapshot()["fleet"]["combined_bytes"]==3000
+        assert t2.snapshot()["started_at"]==1000000
+
+def test_publish_canonical_idempotent():
+    a={"published_at":"x","monitored_seconds":3661,"fleet":{"download_bytes":5}}
+    b={"published_at":"y","monitored_seconds":3699,"fleet":{"download_bytes":5}}
+    c={"published_at":"y","monitored_seconds":3699,"fleet":{"download_bytes":6}}
+    assert pub.canonical(a)==pub.canonical(b)              # timestamp/minute jitter = no commit
+    assert pub.canonical(a)!=pub.canonical(c)
+
+def test_totals_strip_and_reporter_fields():
+    html2=open(os.path.join(BASE,"index.html"),encoding="utf-8").read()
+    rep2=open(os.path.join(BASE,"reporter.py"),encoding="utf-8").read()
+    ps12=open(os.path.join(BASE,"reporter.ps1"),encoding="utf-8").read()
+    assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
+    assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
+    assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.0"
+
 if __name__=="__main__":
     test_cpu_stat_parse(); test_cpu_pct_delta(); test_layout_and_graphs(); test_reporters_send_cpu()
-    print("4/4 tests pass")
+    test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
+    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields()
+    print("8/8 tests pass")

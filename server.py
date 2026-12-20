@@ -2,6 +2,7 @@
 """Home NetClock dashboard server: Analog Clock + GLPI-Devices-Only Network Telemetry."""
 
 import calendar
+import glob
 import concurrent.futures
 import json
 import math
@@ -9,12 +10,16 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lifetime import LifetimeTotals  # noqa: E402
 
 HOST = "0.0.0.0"
 PORT = 8104
@@ -23,6 +28,21 @@ INDEX_PATH = os.path.join(BASE_DIR, "index.html")
 REPORTER_PATH = os.path.join(BASE_DIR, "reporter.py")
 PS1_REPORTER_PATH = os.path.join(BASE_DIR, "reporter.ps1")
 GLPI_ENV_PATH = "/home/avanek/glpi-inventory/.env"
+VERSION_PATH = os.path.join(BASE_DIR, "VERSION")
+
+# Lifetime totals (v1.3.0): observed network bytes + CPU time/cycles/GHz,
+# persisted atomically in lifetime.json (gitignored) so they survive
+# restarts. Started from zero Dec 20, 2026 -- no prior history existed
+# to seed from, and none was invented. See lifetime.py for the rules.
+LIFETIME = LifetimeTotals(os.path.join(BASE_DIR, "lifetime.json"))
+
+
+def app_version():
+    try:
+        with open(VERSION_PATH, encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return None
 
 # Display/DNS name for the NUC itself: read the live hostname at startup
 # so a future rename can never stale it again (was the hardcoded nucWOL2-0--HDD).
@@ -176,6 +196,8 @@ STATE = {
     "dns_blocked_15m": 0,
     "devices": [],
     "history": [],
+    "version": None,
+    "lifetime": None,
 }
 
 GLPI_CACHE = {
@@ -237,6 +259,35 @@ def read_nuc_cpu_pct():
     pct = cpu_pct_from_deltas(_NUC_CPU_PREV["total"], _NUC_CPU_PREV["idle"], total, idle)
     _NUC_CPU_PREV["total"], _NUC_CPU_PREV["idle"] = total, idle
     return pct
+
+
+def read_local_cpu_info():
+    """(cores, ghz, ghz_source) for the NUC itself; ghz None if unknown."""
+    cores = os.cpu_count()
+    ghz, source = None, None
+    try:
+        freqs = []
+        for path in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"):
+            with open(path, encoding="utf-8") as f:
+                freqs.append(int(f.read().strip()))
+        if freqs:
+            ghz = round(sum(freqs) / len(freqs) / 1e6, 3)  # kHz -> GHz
+            source = "cpufreq scaling_cur_freq"
+    except Exception:
+        pass
+    if ghz is None:
+        try:
+            mhz = []
+            with open("/proc/cpuinfo", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("cpu MHz"):
+                        mhz.append(float(line.split(":", 1)[1]))
+            if mhz:
+                ghz = round(sum(mhz) / len(mhz) / 1000.0, 3)
+                source = "/proc/cpuinfo MHz"
+        except Exception:
+            pass
+    return cores, ghz, source
 
 
 def clean_cpu_pct(value):
@@ -510,9 +561,23 @@ def scrape_node_exporter_target(ip, cname):
     skip_ifaces = ("lo", "docker0", "tailscale0", "utun", "awdl", "llw")
 
     cpu_pat = re.compile(r'^node_cpu_seconds_total\{[^}]*mode="([^"]+)"[^}]*\}\s+([0-9eE.+_-]+)')
+    cpu_label_pat = re.compile(r'cpu="([^"]+)"')
+    freq_pat = re.compile(r'^node_cpu_(?:scaling_)?frequency_(?:hertz|max_hertz)\{[^}]*\}\s+([0-9eE.+_-]+)')
+    cpu_labels = set()
+    freqs_hz = []
     for line in text.splitlines():
+        fm = freq_pat.match(line)
+        if fm:
+            try:
+                freqs_hz.append(float(fm.group(1)))
+            except ValueError:
+                pass
+            continue
         cm = cpu_pat.match(line)
         if cm:
+            lm = cpu_label_pat.search(line)
+            if lm:
+                cpu_labels.add(lm.group(1))
             cpu_total += float(cm.group(2))
             if cm.group(1) in ("idle", "iowait"):
                 cpu_idle += float(cm.group(2))
@@ -533,7 +598,9 @@ def scrape_node_exporter_target(ip, cname):
 
     if not found:
         return None
-    return (cname, ip, rx_total, tx_total, cpu_total, cpu_idle)
+    cores = len(cpu_labels) or None
+    ghz = round(sum(freqs_hz) / len(freqs_hz) / 1e9, 3) if freqs_hz else None
+    return (cname, ip, rx_total, tx_total, cpu_total, cpu_idle, cores, ghz)
 
 
 def poll_node_exporters(reachable_lan_ips, active_push_names):
@@ -552,7 +619,7 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                 results.append(res)
 
     with STATE_LOCK:
-        for cname, ip, rx, tx, cpu_total, cpu_idle in results:
+        for cname, ip, rx, tx, cpu_total, cpu_idle, cores, ghz in results:
             rec = NODE_EXPORTER_STATE.get(cname)
             if rec is None:
                 NODE_EXPORTER_STATE[cname] = {
@@ -568,6 +635,9 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                     "prev_cpu_idle": cpu_idle,
                     "last_seen": now,
                     "source": "node_exporter",
+                    "cpu_cores": cores,
+                    "cpu_ghz": ghz,
+                    "cpu_ghz_source": "node_exporter frequency" if ghz else None,
                 }
             else:
                 dt = now - rec["prev_ts"]
@@ -583,11 +653,20 @@ def poll_node_exporters(reachable_lan_ips, active_push_names):
                         cpu_total, cpu_idle)
                 rec["prev_cpu_total"] = cpu_total
                 rec["prev_cpu_idle"] = cpu_idle
+                if cname not in VM_REPORTING_NAMES:
+                    LIFETIME.note_network(
+                        cname, None if cname == "slax" else friendly_name(cname, ""),
+                        rec["prev_rx"], rec["prev_tx"], rx, tx, dt, now=now)
                 rec["prev_rx"] = rx
                 rec["prev_tx"] = tx
                 rec["prev_ts"] = now
                 rec["last_seen"] = now
                 rec["ip"] = ip
+                if cores:
+                    rec["cpu_cores"] = cores
+                if ghz:
+                    rec["cpu_ghz"] = ghz
+                    rec["cpu_ghz_source"] = "node_exporter frequency"
 
 
 def handle_remote_report(payload, remote_ip):
@@ -608,6 +687,9 @@ def handle_remote_report(payload, remote_ip):
 
     cname = GLPI_CACHE["ip_map"].get(remote_ip) or raw_host
     cpu_pct = clean_cpu_pct(payload.get("cpu_pct"))
+    cpu_cores = payload.get("cpu_cores")
+    cpu_ghz = payload.get("cpu_ghz")
+    cpu_ghz_source = str(payload.get("cpu_ghz_source") or "")[:60] or None
     now = time.time()
 
     with STATE_LOCK:
@@ -625,6 +707,9 @@ def handle_remote_report(payload, remote_ip):
                 "cpu_pct": cpu_pct,
                 "last_seen": now,
                 "source": "reporter",
+                "cpu_cores": cpu_cores,
+                "cpu_ghz": cpu_ghz,
+                "cpu_ghz_source": cpu_ghz_source,
             }
         else:
             dt = now - rec["prev_ts"]
@@ -636,6 +721,15 @@ def handle_remote_report(payload, remote_ip):
                 rec["up_mbps"] = 0.0
             if cpu_pct is not None:
                 rec["cpu_pct"] = cpu_pct
+            if cpu_cores is not None:
+                rec["cpu_cores"] = cpu_cores
+            if cpu_ghz is not None:
+                rec["cpu_ghz"] = cpu_ghz
+                rec["cpu_ghz_source"] = cpu_ghz_source
+            if cname not in VM_REPORTING_NAMES:
+                LIFETIME.note_network(
+                    cname, None if cname == "slax" else friendly_name(cname, ""),
+                    rec["prev_rx"], rec["prev_tx"], rx, tx, dt, now=now)
             rec["prev_rx"] = rx
             rec["prev_tx"] = tx
             rec["prev_ts"] = now
@@ -657,6 +751,7 @@ def collector_loop():
     prev_nuc_rx = None
     prev_nuc_tx = None
     prev_ts = None
+    prev_tick_ts = None
 
     while True:
         loop_start = time.time()
@@ -676,11 +771,20 @@ def collector_loop():
                 nuc_down_mbps = round(((nuc_rx - prev_nuc_rx) * 8.0) / (dt * 1e6), 2)
                 nuc_up_mbps = round(((nuc_tx - prev_nuc_tx) * 8.0) / (dt * 1e6), 2)
 
+        tick_dt = (now - prev_tick_ts) if prev_tick_ts is not None else None
+        prev_tick_ts = now
+        if tick_dt is not None:
+            LIFETIME.note_monitored(tick_dt)
+            if nuc_rx is not None and prev_nuc_rx is not None:
+                LIFETIME.note_network(
+                    NUC_NAME, friendly_name(NUC_NAME, ""),
+                    prev_nuc_rx, prev_nuc_tx, nuc_rx, nuc_tx, tick_dt, now=now)
         if nuc_rx is not None:
             prev_nuc_rx = nuc_rx
             prev_nuc_tx = nuc_tx
         prev_ts = now
         nuc_cpu_pct = read_nuc_cpu_pct()
+        nuc_cores, nuc_ghz, nuc_ghz_source = read_local_cpu_info()
 
         with STATE_LOCK:
             active_push = {
@@ -748,6 +852,41 @@ def collector_loop():
                            if d.get("cpu_pct") is not None}
             cpu_total_pct = (round(sum(cpu_by_name.values()) / len(cpu_by_name), 1)
                              if cpu_by_name else None)
+
+            # Lifetime CPU integration: only fresh observations count.
+            # A reporter silent >4s stops accruing (its last % is stale,
+            # not evidence), and offline devices accrue nothing at all.
+            fleet_ghz_now = 0.0
+            fleet_ghz_devices = 0
+            if tick_dt is not None and nuc_cpu_pct is not None:
+                LIFETIME.note_cpu(NUC_NAME, friendly_name(NUC_NAME, ""),
+                                  nuc_cpu_pct, nuc_cores, nuc_ghz,
+                                  nuc_ghz_source, tick_dt, now=now)
+            if nuc_cores and nuc_ghz:
+                fleet_ghz_now += nuc_cores * nuc_ghz
+                fleet_ghz_devices += 1
+            model_by_name = {c["name"]: c.get("model", "") for c in all_computers}
+            for name, rec in combined_remote.items():
+                if name in VM_REPORTING_NAMES:
+                    continue
+                if now - rec["last_seen"] > 4.0:
+                    continue
+                cores = rec.get("cpu_cores")
+                ghz = rec.get("cpu_ghz")
+                if tick_dt is not None and rec.get("cpu_pct") is not None:
+                    LIFETIME.note_cpu(
+                        name, friendly_name(name, model_by_name.get(name, "")),
+                        rec["cpu_pct"], cores, ghz,
+                        rec.get("cpu_ghz_source"), tick_dt, now=now)
+                try:
+                    if cores and ghz:
+                        fleet_ghz_now += int(cores) * float(ghz)
+                        fleet_ghz_devices += 1
+                except (TypeError, ValueError):
+                    pass
+            lifetime_snap = LIFETIME.snapshot()
+            lifetime_snap["fleet_ghz_now"] = round(fleet_ghz_now, 2) if fleet_ghz_devices else None
+            lifetime_snap["fleet_ghz_devices"] = fleet_ghz_devices
             HISTORY.append({
                 "t": round(now, 1),
                 "gd": glpi_down,
@@ -790,7 +929,10 @@ def collector_loop():
                 "dns_blocked_15m": ADGUARD_CACHE["blocked_15m"],
                 "devices": device_rows,
                 "history": hist_list,
+                "version": app_version(),
+                "lifetime": lifetime_snap,
             })
+            LIFETIME.save()
 
         elapsed = time.time() - loop_start
         time.sleep(max(0.2, POLL_INTERVAL - elapsed))
@@ -826,6 +968,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/stats":
             with STATE_LOCK:
                 payload = json.dumps(STATE).encode("utf-8")
+            self._send_bytes(200, "application/json; charset=utf-8", payload)
+        elif path == "/api/lifetime":
+            with STATE_LOCK:
+                payload = json.dumps(STATE.get("lifetime") or LIFETIME.snapshot()).encode("utf-8")
             self._send_bytes(200, "application/json; charset=utf-8", payload)
         elif path == "/health":
             self._send_bytes(200, "application/json; charset=utf-8", b'{"status":"ok","service":"home-net-clock"}')

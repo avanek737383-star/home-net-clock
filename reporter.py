@@ -7,6 +7,7 @@ When away at college or offline, backs off silently with zero traffic inflation.
 """
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ HOME_GATEWAY_IP = "192.168.0.1"
 _CACHED_IFACE = {"ts": 0.0, "iface": "", "gw_ok": True}
 _CPU_PREV = {"total": None, "idle": None}
 _LAST_SELF_UPDATE_CHECK = 0.0
-REPORTER_VERSION = "1.2.0"
+REPORTER_VERSION = "1.3.0"
 
 
 def read_cpu_pct():
@@ -81,6 +82,62 @@ def read_cpu_pct():
     except Exception:
         return None
     return None
+
+
+_CPU_INFO_CACHE = {"ts": 0.0, "cores": None, "ghz": None, "source": None}
+
+
+def read_cpu_info():
+    """(cores, ghz, ghz_source); ghz None when the OS will not say.
+
+    Cached ~60s: frequency moves, but not enough to justify a sysctl /
+    cpuinfo parse every 2 seconds. Never invented -- an M1 Mac reports
+    cores with ghz=None, and the server counts its CPU time without
+    estimating cycles for it.
+    """
+    now = time.time()
+    if now - _CPU_INFO_CACHE["ts"] < 60.0 and _CPU_INFO_CACHE["cores"]:
+        return (_CPU_INFO_CACHE["cores"], _CPU_INFO_CACHE["ghz"],
+                _CPU_INFO_CACHE["source"])
+    cores = os.cpu_count()
+    ghz, source = None, None
+    system = platform.system()
+    try:
+        if system == "Linux":
+            freqs = []
+            for path in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"):
+                with open(path, encoding="utf-8") as f:
+                    freqs.append(int(f.read().strip()))
+            if freqs:
+                ghz = round(sum(freqs) / len(freqs) / 1e6, 3)
+                source = "cpufreq scaling_cur_freq"
+            else:
+                mhz = []
+                with open("/proc/cpuinfo", encoding="utf-8") as f:
+                    for line in f:
+                        if line.startswith("cpu MHz"):
+                            mhz.append(float(line.split(":", 1)[1]))
+                if mhz:
+                    ghz = round(sum(mhz) / len(mhz) / 1000.0, 3)
+                    source = "/proc/cpuinfo MHz"
+        elif system == "Darwin":
+            try:
+                out = subprocess.check_output(
+                    ["sysctl", "-n", "hw.cpufrequency"], text=True, timeout=2.0)
+                ghz = round(int(out.strip()) / 1e9, 3)
+                source = "sysctl hw.cpufrequency"
+            except Exception:
+                out = subprocess.check_output(
+                    ["sysctl", "-n", "machdep.cpu.brand_string"],
+                    text=True, timeout=2.0)
+                m = re.search(r"@\s*([0-9.]+)\s*GHz", out)
+                if m:
+                    ghz = float(m.group(1))
+                    source = "CPU brand string (nominal)"
+    except Exception:
+        ghz, source = None, None
+    _CPU_INFO_CACHE.update({"ts": now, "cores": cores, "ghz": ghz, "source": source})
+    return cores, ghz, source
 
 
 def maybe_self_update(target_url):
@@ -210,13 +267,16 @@ def read_counters():
     return None
 
 
-def send_report(target_url, host_name, iface, rx, tx, cpu_pct=None):
+def send_report(target_url, host_name, iface, rx, tx, cpu_pct=None, cpu_info=None):
     body = json.dumps({
         "host": host_name,
         "iface": iface,
         "rx_bytes": rx,
         "tx_bytes": tx,
         "cpu_pct": cpu_pct,
+        "cpu_cores": cpu_info[0] if cpu_info else None,
+        "cpu_ghz": cpu_info[1] if cpu_info else None,
+        "cpu_ghz_source": cpu_info[2] if cpu_info else None,
         "reporter_version": REPORTER_VERSION,
     }).encode("utf-8")
     req = urllib.request.Request(
@@ -247,7 +307,7 @@ def main():
                 continue
 
             iface, rx, tx = counters
-            ok = send_report(args.target, args.name, iface, rx, tx, read_cpu_pct())
+            ok = send_report(args.target, args.name, iface, rx, tx, read_cpu_pct(), read_cpu_info())
             if ok and not args.once:
                 maybe_self_update(args.target)
             if args.once:

@@ -41,9 +41,35 @@
     padding: 14px;
     display: -webkit-flex;
     display: flex;
+    -webkit-flex-direction: column;
+    flex-direction: column;
+  }
+  .main-row {
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: -webkit-flex;
+    display: flex;
     -webkit-flex-direction: row;
     flex-direction: row;
   }
+  /* Lifetime totals strip (v1.3.0): one slim line under the whole
+     layout; the graphs give up ~36px and nothing else moves. */
+  .totals-strip {
+    margin-top: 10px;
+    border-radius: 12px;
+    padding: 7px 14px;
+    font-size: 11.5px;
+    letter-spacing: -0.2px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .theme-light .totals-strip { background: #ffffff; border: 1px solid #dbe3ee; color: #2f4566; }
+  .theme-dark .totals-strip { background: #121926; border: 1px solid #1f2b3f; color: #a9c1e8; }
+  .totals-strip b { font-weight: 800; }
 
   .pane {
     height: 100%;
@@ -84,7 +110,7 @@
     flex-direction: column;
   }
   .clock-pane {
-    height: 54%;
+    height: 47%;
     -webkit-align-items: center;
     align-items: center;
     -webkit-justify-content: space-between;
@@ -334,8 +360,8 @@
 
   .device-pills { display: block; margin: 0; }
   .device-pill {
-    margin: 0 0 5px 0;
-    padding: 7px 11px;
+    margin: 0 0 4px 0;
+    padding: 4px 11px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
@@ -431,6 +457,8 @@
       height: auto;
       padding: 10px;
     }
+    .main-row { display: block; }
+    .totals-strip { white-space: normal; }
     .pane, .left-col, .right-col {
       width: 100% !important;
       height: auto;
@@ -455,6 +483,7 @@
 })();
 </script>
 <div class="app">
+  <div class="main-row">
   <div class="left-col">
     <div class="pane clock-pane">
       <div class="pane-top"><span class="label-caps">Local Time</span></div>
@@ -548,6 +577,8 @@
       </div>
     </div>
   </div>
+  </div>
+  <div class="totals-strip" id="lifetime-strip">Lifetime totals loading...</div>
 </div>
 
 <div id="conn-overlay" class="overlay">
@@ -575,7 +606,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "9";
+  var UI_VERSION = "10";
   var latestData = null;
   var DEVICE_COLORS = ["#f59e0b", "#38bdf8", "#34d399", "#f472b6",
                        "#a78bfa", "#facc15", "#fb7185", "#2dd4bf",
@@ -886,6 +917,48 @@
     window.setTimeout(function () { window.location.reload(true); }, 1200);
   }
 
+  function fmtBytes(b) {
+    if (typeof b !== "number") return "--";
+    var units = ["B", "KB", "MB", "GB", "TB", "PB"];
+    var i = 0;
+    while (b >= 1000 && i < units.length - 1) { b /= 1000; i++; }
+    return (i === 0 ? b.toFixed(0) : b.toFixed(2)) + " " + units[i];
+  }
+  function fmtDuration(sec) {
+    if (typeof sec !== "number") return "--";
+    if (sec < 3600) return (sec / 60).toFixed(1) + " min";
+    if (sec < 86400) return (sec / 3600).toFixed(2) + " h";
+    return (sec / 86400).toFixed(2) + " days";
+  }
+  function fmtCycles(c) {
+    if (typeof c !== "number" || c <= 0) return "0";
+    if (c >= 1e15) return (c / 1e15).toFixed(3) + " quadrillion";
+    if (c >= 1e12) return (c / 1e12).toFixed(3) + " trillion";
+    if (c >= 1e9) return (c / 1e9).toFixed(2) + "B";
+    return Math.round(c).toLocaleString();
+  }
+  function renderLifetime(lt) {
+    var el = document.getElementById("lifetime-strip");
+    if (!el) return;
+    if (!lt || !lt.fleet) { el.textContent = "Lifetime totals unavailable"; return; }
+    var f = lt.fleet;
+    var since = lt.started_at ? new Date(lt.started_at * 1000) : null;
+    var sinceTxt = since ? (" since " + (since.getMonth() + 1) + "/" + since.getDate()) : "";
+    var ghzTxt = (typeof f.ghz_seconds_capacity === "number")
+      ? Math.round(f.ghz_seconds_capacity).toLocaleString() + " GHz\u00b7s" +
+        (f.avg_ghz_per_core ? " (avg " + f.avg_ghz_per_core.toFixed(2) + "/core)" : "")
+      : "-- GHz\u00b7s";
+    var nowTxt = (typeof lt.fleet_ghz_now === "number")
+      ? " \u00b7 <b>" + lt.fleet_ghz_now.toFixed(1) + " GHz</b> now" : "";
+    el.innerHTML =
+      "Lifetime" + sinceTxt + ": <b>" + fmtBytes(f.combined_bytes) + "</b>" +
+      " (\u2193" + fmtBytes(f.download_bytes) + " \u2191" + fmtBytes(f.upload_bytes) + ")" +
+      " \u00b7 monitored <b>" + fmtDuration(lt.monitored_seconds) + "</b>" +
+      " \u00b7 CPU <b>" + fmtDuration(f.cpu_monitored_device_seconds) + "</b>" +
+      " \u00b7 est. <b>" + fmtCycles(f.estimated_cycles) + " cycles</b>" +
+      " \u00b7 " + ghzTxt + nowTxt;
+  }
+
   function renderStats(data) {
     var versionMismatch = !!(data.ui_version && data.ui_version !== UI_VERSION);
     latestData = data;
@@ -942,6 +1015,7 @@
       html = '<span class="device-pill"><span class="pill-dot pill-dot-idle"></span><span class="pill-name">No reporting GLPI devices</span></span>';
     }
     pillsEl.innerHTML = html;
+    renderLifetime(data.lifetime);
 
     drawCharts();
     if (versionMismatch) {
