@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="NetClock">
 <title>Home NetClock · GLPI</title>
 <style>
@@ -32,13 +32,18 @@
     color: #e9eff8;
   }
 
+  /* iPad menu/status bar: always dark, even in light theme, so the
+     system clock/date/battery stay readable (Andrew, Dec 20). The
+     opaque black status-bar-style meta does this in the home-screen
+     web app; this shade covers plain Safari. */
+  body::before { content:""; position:fixed; top:0; left:0; right:0; height:22px; background:#0a0e16; z-index:40; }
   .app {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 14px;
+    padding: 30px 14px 14px 14px;
     display: -webkit-flex;
     display: flex;
     -webkit-flex-direction: column;
@@ -110,7 +115,9 @@
     flex-direction: column;
   }
   .clock-pane {
-    height: 47%;
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-height: 0;
     -webkit-align-items: center;
     align-items: center;
     -webkit-justify-content: space-between;
@@ -303,7 +310,7 @@
     display: flex;
     -webkit-flex-direction: column;
     flex-direction: column;
-    min-height: 140px;
+    min-height: 90px;
   }
   .theme-light .chart-card { background: #f5f8fc; border: 1px solid #e2eaf4; }
   .theme-dark .chart-card { background: #0d131f; border: 1px solid #1e2a3d; }
@@ -325,7 +332,7 @@
     width: 100%;
     -webkit-flex: 1 1 auto;
     flex: 1 1 auto;
-    min-height: 105px;
+    min-height: 60px;
   }
   #traffic-chart, #cpu-chart {
     position: absolute;
@@ -340,10 +347,9 @@
   .devices-card {
     margin-top: 14px;
     border-radius: 18px;
-    padding: 12px 14px;
-    -webkit-flex: 1 1 auto;
-    flex: 1 1 auto;
-    min-height: 0;
+    padding: 10px 12px;
+    -webkit-flex: 0 0 auto;
+    flex: 0 0 auto;
     overflow: hidden;
   }
   .theme-light .devices-card { background: #ffffff; border: 1px solid #dbe3ee; box-shadow: 0 8px 24px rgba(18,30,52,0.06); }
@@ -358,12 +364,13 @@
     margin-bottom: 6px;
   }
 
-  .device-pills { display: block; margin: 0; }
+  .device-pills { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -2px; }
   .device-pill {
-    margin: 0 0 4px 0;
-    padding: 4px 11px;
+    width: calc(50% - 4px);
+    margin: 0 2px 4px 2px;
+    padding: 4px 8px;
     border-radius: 999px;
-    font-size: 13px;
+    font-size: 11.5px;
     font-weight: 600;
     display: -webkit-flex;
     display: flex;
@@ -371,7 +378,7 @@
     align-items: center;
     max-width: 100%;
   }
-  .pill-cpu { margin-left: auto; font-size: 11px; font-weight: 800; white-space: nowrap; padding-left: 8px; }
+  .pill-cpu { margin-left: auto; font-size: 10.5px; font-weight: 800; white-space: nowrap; padding-left: 8px; }
   .theme-light .device-pill {
     background: #ffffff;
     border: 1px solid #dbe4f0;
@@ -399,6 +406,8 @@
        Dell Inspiron 3668, Dell OptiPlex 9020) even though the API
        sent them in full. */
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .pill-rate {
     margin-left: 6px;
@@ -506,7 +515,6 @@
       <div class="clock-footer">
         <div id="digital-time" class="digital-time">--:--:--</div>
         <div id="digital-date" class="digital-date">Loading date...</div>
-        <div><button id="help-btn" class="pill-btn help-btn" type="button">WI-FI HELP</button></div>
       </div>
     </div>
     <div class="devices-card">
@@ -558,20 +566,10 @@
         <span class="label-caps">CPU Usage</span>
         <div class="badges"><span id="cpu-badge" class="badge badge-muted">-- reporting</span></div>
       </div>
-      <div class="metrics-row">
-        <div class="metric-card metric-card-left">
-          <div class="metric-head"><span class="dot-cpu">&#9632; Total CPU (fleet avg)</span></div>
-          <div class="metric-val"><span id="cpu-total">--</span><span class="metric-unit">%</span></div>
-        </div>
-        <div class="metric-card" style="width:66.666%;">
-          <div class="metric-head"><span style="opacity:0.75;">Per-device lines match the colors under the clock</span></div>
-          <div class="metric-val" style="font-size:15px;font-weight:600;opacity:0.8;">Thick line = total &middot; thin = each device</div>
-        </div>
-      </div>
       <div class="chart-card">
         <div class="chart-head">
           <span style="opacity:0.75;">CPU % (last 90s, scrolling)</span>
-          <span><span class="legend-item dot-cpu">&#9632; Total</span></span>
+          <span style="opacity:0.75;">Lines match device colors</span>
         </div>
         <div class="canvas-wrap"><canvas id="cpu-chart"></canvas></div>
       </div>
@@ -606,12 +604,14 @@
 
 <script>
 (function () {
-  var UI_VERSION = "10";
+  var UI_VERSION = "11";
   var latestData = null;
-  var DEVICE_COLORS = ["#f59e0b", "#38bdf8", "#34d399", "#f472b6",
-                       "#a78bfa", "#facc15", "#fb7185", "#2dd4bf",
-                       "#60a5fa", "#4ade80", "#e879f9", "#fbbf24"];
-  var netScale = 4, cpuScale = 25;  // smoothed y-axis maxima (no jumpy rescale)
+  // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
+  // orange, cyan, yellow, purple... no two neighbours look alike.
+  var DEVICE_COLORS = ["#ff3b30", "#0a84ff", "#30d158", "#ff2d95",
+                       "#ff9500", "#00c7be", "#ffd60a", "#bf5af2",
+                       "#64d2ff", "#a6ff00", "#ff6482", "#ffffff"];
+  var netScale = 0.5, cpuScale = 25;  // smoothed y-axis maxima (no jumpy rescale)
   var failStreak = 0;
   var connLost = false;
 
@@ -750,13 +750,22 @@
     ctx.textBaseline = "middle";
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
-    var steps = [0, 0.25, 0.5, 0.75, 1];
+    // Dynamic separation: pick a round step near max/4 from 1-2-5
+    // ladder, so labels are always clean (0.2, 0.5, 1, 2, 5, 10...)
+    // whatever the current scale -- never fixed quarters of an
+    // arbitrary max.
+    var rawStep = maxVal / 4, mag = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10));
+    var norm = rawStep / mag;
+    var step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * mag;
+    var steps = [];
+    for (var sv = 0; sv <= maxVal + step * 0.01; sv += step) steps.push(sv / maxVal);
     for (i = 0; i < steps.length; i++) {
       frac = steps[i];
       gy = Math.round(g.padT + g.ch * (1 - frac)) + 0.5;
       ctx.beginPath(); ctx.moveTo(g.padL, gy); ctx.lineTo(g.w - g.padR, gy); ctx.stroke();
       var v = maxVal * frac;
-      var txt = v >= 10 ? "" + Math.round(v) : v.toFixed(1).replace(/\.0$/, "");
+      var txt = v >= 10 ? "" + Math.round(v)
+        : (Math.round(v * 100) / 100).toString();
       ctx.fillStyle = labelColor;
       ctx.fillText(txt + unit, g.padL - 5, gy);
     }
@@ -842,13 +851,13 @@
     // --- Network: download, upload, purple total bandwidth ---
     var g = chartGeom(document.getElementById("traffic-chart"));
     if (g) {
-      var target = 4;
+      var target = 0.2;
       for (i = 0; i < history.length; i++) {
         v = history[i].gt;
         if (typeof v !== "number") v = (history[i].gd || 0) + (history[i].gu || 0);
         if (v > target) target = v;
       }
-      netScale = smoothScale(netScale, Math.max(4, target * 1.15));
+      netScale = smoothScale(netScale, Math.max(0.25, target * 1.15));
       var labelColor = drawGrid(g, netScale, "M", nowSec);
       if (history.length < 2) {
         g.ctx.fillStyle = labelColor;
@@ -866,13 +875,11 @@
       }
     }
 
-    // --- CPU: thin color-coded per-device lines + thick total ---
+    // --- CPU: per-device lines only, no total (Andrew, Dec 20) ---
     var cg = chartGeom(document.getElementById("cpu-chart"));
     if (cg) {
       var cpuTarget = 25;
       for (i = 0; i < history.length; i++) {
-        if (typeof history[i].cpu_total === "number" &&
-            history[i].cpu_total > cpuTarget) cpuTarget = history[i].cpu_total;
         var cpu = history[i].cpu || {};
         for (var name in cpu) {
           if (cpu[name] > cpuTarget) cpuTarget = cpu[name];
@@ -886,12 +893,10 @@
         (function (idx, devName) {
           traceLine(cg, history, nowSec, cpuScale, function (h) {
             return (h.cpu && typeof h.cpu[devName] === "number") ? h.cpu[devName] : null;
-          }, DEVICE_COLORS[idx % DEVICE_COLORS.length], 1.8, null);
+          }, DEVICE_COLORS[idx % DEVICE_COLORS.length], 2.4, null);
         })(i, devices[i].name);
         if (typeof devices[i].cpu_pct === "number") anyCpu = true;
       }
-      traceLine(cg, history, nowSec, cpuScale, function (h) { return h.cpu_total; },
-                isDark ? "#fbbf24" : "#d97706", 3.2, null);
       if (!anyCpu) {
         cg.ctx.fillStyle = clabel;
         cg.ctx.textAlign = "center"; cg.ctx.textBaseline = "middle";
@@ -971,8 +976,6 @@
       ? data.glpi_total_mbps : (data.glpi_down_mbps || 0) + (data.glpi_up_mbps || 0);
     document.getElementById("glpi-total").textContent = fmtMbps(totalMbpsNow);
     document.getElementById("peak-total").textContent = "Peak " + fmtMbps(data.peak_glpi_total_mbps);
-    document.getElementById("cpu-total").textContent =
-      (typeof data.cpu_total_pct === "number") ? data.cpu_total_pct.toFixed(1) : "--";
     document.getElementById("cpu-badge").textContent =
       (data.cpu_reporting_count || 0) + " reporting CPU";
 
@@ -1007,7 +1010,7 @@
       html +=
         '<span class="device-pill' + (d.reporting ? '' : ' device-pill-offline') + '">' +
           '<span class="pill-dot" style="background:' + color + '"></span>' +
-          '<span class="pill-name">' + escapeHtml(d.name) + '</span>' +
+          '<span class="pill-name">' + escapeHtml(d.name.replace(/^Andrew[\u2019']s /, '')) + '</span>' +
           '<span class="pill-cpu" style="color:' + color + '">' + cpuTxt + '</span>' +
         '</span>';
     }
@@ -1073,7 +1076,6 @@
   function hideHelp() {
     document.getElementById("help-overlay").className = "overlay";
   }
-  document.getElementById("help-btn").onclick = showHelp;
   document.getElementById("conn-help-btn").onclick = showHelp;
   document.getElementById("help-close-btn").onclick = hideHelp;
 
