@@ -1,7 +1,8 @@
 # Home Net Clock
 
 iPad GLPI fleet display served persistently from the NUC (OpenRC
-`home-net-clock`, port 8104): analog clock (Roman numerals at every hour, no date) in the top half
+`home-net-clock`, port 8104): analog clock filling its whole box (Roman numerals at every hour,
+tilted radially like a real clock face, no label/digital time/date) in the top half
 of the left column with the color-coded device list filling the
 bottom half; network graph (download, upload, purple total
 bandwidth) and CPU graph (per-device lines, colors matching the
