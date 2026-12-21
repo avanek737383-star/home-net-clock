@@ -325,6 +325,9 @@ FRIENDLY_NAMES = {
 # GLPI, so an IP-mapped Inspiron report would light up the OptiPlex too).
 REPORTER_ALIASES = {
     "inspiron-3668": "Andrew\u2019s Dell Inspiron 3668",
+    # Dan PC (OptiPlex 9020, Fedora on SSD since Dec 20 2026) reports as
+    # dan-pc-optiplex-9020; GLPI still maps its LAN IP to old "slax".
+    "dan-pc-optiplex-9020": "Andrew\u2019s Dell OptiPlex 9020",
 }
 def friendly_name(name, model):
     if name in REPORTER_ALIASES:
