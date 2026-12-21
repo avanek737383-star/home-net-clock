@@ -320,7 +320,17 @@ FRIENDLY_NAMES = {
     "The Macsimal Computing Experience": "Andrew\u2019s M1 MacBook Air",
     "avanek-Lenovo-Yoga-2-11": "Andrew\u2019s Lenovo Yoga 2",
 }
+# Reporter hostnames that must land on one specific GLPI pill even when
+# GLPI/ARP maps their IP to a shared name (both Slax boxes are "slax" in
+# GLPI, so an IP-mapped Inspiron report would light up the OptiPlex too).
+REPORTER_ALIASES = {
+    "inspiron-3668": "Andrew\u2019s Dell Inspiron 3668",
+}
 def friendly_name(name, model):
+    if name in REPORTER_ALIASES:
+        return REPORTER_ALIASES[name]
+    if (name or "").startswith("Andrew\u2019s "):
+        return name
     if name == "slax" and "OptiPlex" in (model or ""):
         return "Andrew\u2019s Dell OptiPlex 9020"
     if name == "slax" and "Inspiron" in (model or ""):
@@ -685,7 +695,7 @@ def handle_remote_report(payload, remote_ip):
     except Exception:
         return False
 
-    cname = GLPI_CACHE["ip_map"].get(remote_ip) or raw_host
+    cname = REPORTER_ALIASES.get(raw_host) or GLPI_CACHE["ip_map"].get(remote_ip) or raw_host
     cpu_pct = clean_cpu_pct(payload.get("cpu_pct"))
     cpu_cores = payload.get("cpu_cores")
     cpu_ghz = payload.get("cpu_ghz")
@@ -820,8 +830,8 @@ def collector_loop():
                 if name == NUC_NAME:
                     down, up, reporting, ago = nuc_down_mbps, nuc_up_mbps, True, 0
                     cpu_pct = nuc_cpu_pct
-                elif name in combined_remote:
-                    rec = combined_remote[name]
+                elif name in combined_remote or friendly_name(name, model) in combined_remote:
+                    rec = combined_remote.get(name) or combined_remote[friendly_name(name, model)]
                     down, up, reporting = rec["down_mbps"], rec["up_mbps"], True
                     cpu_pct = rec.get("cpu_pct")
                     ago = max(0, int(now - rec["last_seen"]))
@@ -837,6 +847,7 @@ def collector_loop():
                 })
             # Reporting hosts not yet in GLPI still show, appended in name order.
             known = {c["name"] for c in all_computers}
+            known |= {friendly_name(c["name"], c.get("model", "")) for c in all_computers}
             for name in sorted(combined_remote):
                 if name in known or name in VM_REPORTING_NAMES:
                     continue

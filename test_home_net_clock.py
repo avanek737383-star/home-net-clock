@@ -92,7 +92,7 @@ def test_totals_strip_and_reporter_fields():
     assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
     assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
     assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
-    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.4"
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.5"
 
 def test_v131_display_fixes():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -130,9 +130,20 @@ def test_v134_smooth_second_multiline_pills():
     assert "white-space: normal" in name_block
     assert "text-overflow" not in name_block
 
+def test_v135_inspiron_reporter_alias():
+    # PXE Inspiron reports as inspiron-3668; GLPI calls both Slax boxes
+    # "slax", so the alias must win over the IP map or the OptiPlex pill
+    # would show the Inspiron's CPU too.
+    assert srv.REPORTER_ALIASES["inspiron-3668"]=="Andrew\u2019s Dell Inspiron 3668"
+    assert srv.friendly_name("inspiron-3668","")=="Andrew\u2019s Dell Inspiron 3668"
+    assert srv.friendly_name("Andrew\u2019s Dell Inspiron 3668","")=="Andrew\u2019s Dell Inspiron 3668"
+    src=open(os.path.join(BASE,"server.py"),encoding="utf-8").read()
+    assert "REPORTER_ALIASES.get(raw_host)" in src
+    assert "friendly_name(name, model) in combined_remote" in src
+
 if __name__=="__main__":
     test_cpu_stat_parse(); test_cpu_pct_delta(); test_layout_and_graphs(); test_reporters_send_cpu()
     test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
-    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills()
-    print("12/12 tests pass")
+    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias()
+    print("13/13 tests pass")
 

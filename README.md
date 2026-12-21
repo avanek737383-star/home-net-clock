@@ -15,7 +15,11 @@ sunrise/sunset auto-dark, connection-lost + Wi-Fi help overlays.
 
 Reporters (`reporter.py` / `reporter.ps1`, v1.2.0) push rx/tx counters
 and CPU % every 2s on the home LAN only; `reporter.py` self-updates
-from the NUC every ~10 minutes. NUC CPU is read locally from
+from the NUC every ~10 minutes. The PXE Inspiron 3668 runs it too
+(v1.3.5): python3 + reporter are baked into its NUC apkovl overlay so
+they self-start every PXE boot, and the server aliases its
+`inspiron-3668` hostname to its own pill (GLPI calls both Slax boxes
+"slax", so IP mapping alone would light up the OptiPlex as well). NUC CPU is read locally from
 `/proc/stat`; node_exporter hosts are scraped for network + CPU.
 
 Lifetime totals (v1.3.0): the NUC accumulates observed network bytes
