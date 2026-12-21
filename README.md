@@ -2,8 +2,10 @@
 
 iPad GLPI fleet display served persistently from the NUC (OpenRC
 `home-net-clock`, port 8104): analog clock filling its whole box (Roman numerals at every hour,
-tilted radially like a real clock face, no label/digital time/date) in the top half
-of the left column with the color-coded device list filling the
+tilted radially like a real clock face, smooth sweeping second hand,
+no label/digital time/date) in the top half
+of the left column with the color-coded device list (taller pills,
+names wrapping onto multiple lines instead of ellipsizing) filling the
 bottom half; network graph (download, upload, purple total
 bandwidth) and CPU graph (per-device lines, colors matching the
 device list) split the right column half and half.

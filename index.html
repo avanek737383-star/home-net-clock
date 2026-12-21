@@ -369,12 +369,18 @@
   }
 
   .device-pills { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -2px;
-    -webkit-flex: 1 1 auto; flex: 1 1 auto; -webkit-align-content: space-between; align-content: space-between; }
+    -webkit-flex: 1 1 auto; flex: 1 1 auto; -webkit-align-content: stretch; align-content: stretch; }
   .device-pill {
+    /* Taller pills (Andrew, Dec 20): rows stretch to fill the devices
+       half and names wrap onto multiple lines at word boundaries
+       instead of ellipsizing (ByteSpeed NUC, 2011 MacBook Pro,
+       Dell Inspiron 3668, M1 MacBook Air, Dell OptiPlex 9020). */
     width: calc(50% - 4px);
+    min-height: 52px;
+    max-height: 84px;
     margin: 0 2px 6px 2px;
-    padding: 6px 10px;
-    border-radius: 999px;
+    padding: 8px 10px;
+    border-radius: 18px;
     font-size: 13px;
     font-weight: 600;
     display: -webkit-flex;
@@ -406,13 +412,14 @@
   .device-pill-offline { opacity: 0.45; }
   .pill-dot-idle { background: #64748b; }
   .pill-name {
-    /* No width cap: at the iPad 1024x768 viewport the 165px cap
-       ellipsized the longest friendly names (2011 MacBook Pro,
-       Dell Inspiron 3668, Dell OptiPlex 9020) even though the API
-       sent them in full. */
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* Multiline names (Andrew, Dec 20): wrap at spaces so the full
+       friendly name shows across two lines in the taller pill
+       instead of being cut off with an ellipsis. */
+    white-space: normal;
+    overflow: visible;
+    min-width: 0;
+    line-height: 1.15;
+    overflow-wrap: break-word;
   }
   .pill-rate {
     margin-left: 6px;
@@ -600,7 +607,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "13";
+  var UI_VERSION = "14";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.
@@ -688,11 +695,19 @@
     }
   }
 
+  var lastThemeSec = -1;
   function updateClock() {
     var now = new Date();
-    applyTheme(now);
+    // Theme only needs a once-a-second check; the hands update on
+    // every animation frame tick for the smooth sweep below.
+    if (now.getSeconds() !== lastThemeSec) {
+      lastThemeSec = now.getSeconds();
+      applyTheme(now);
+    }
 
-    var secs = now.getSeconds();
+    // Smooth second hand (Andrew, Dec 20): fractional seconds so the
+    // hand sweeps continuously instead of ticking once a second.
+    var secs = now.getSeconds() + now.getMilliseconds() / 1000;
     var mins = now.getMinutes() + secs / 60;
     var hrs = (now.getHours() % 12) + mins / 60;
 
@@ -1094,15 +1109,15 @@
     if (!lastDraw || ts - lastDraw >= 66) {
       lastDraw = ts;
       drawCharts();
+      updateClock();  // ~15fps: smooth second-hand sweep, low CPU
     }
     if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
   }
   if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
-  else setInterval(drawCharts, 100);
+  else setInterval(function () { drawCharts(); updateClock(); }, 66);
 
   buildClockTicks();
   updateClock();
-  setInterval(updateClock, 1000);
   pollStats();
   setInterval(pollStats, 2000);
 })();
