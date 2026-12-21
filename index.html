@@ -115,8 +115,11 @@
     flex-direction: column;
   }
   .clock-pane {
-    -webkit-flex: 1 1 auto;
-    flex: 1 1 auto;
+    /* Neat half of the left column (Andrew, Dec 20): clock top half,
+       devices bottom half. flex-basis 0 + grow 1 on both = exact 50/50
+       after the gap, whatever the screen height. */
+    -webkit-flex: 1 1 0;
+    flex: 1 1 0;
     min-height: 0;
     -webkit-align-items: center;
     align-items: center;
@@ -124,14 +127,19 @@
     justify-content: space-between;
   }
   .net-pane {
-    height: 50%;
+    /* Same neat half/half as the left column (Andrew, Dec 20): network
+       top half, CPU bottom half, so the network graph is no longer
+       crunched by the metric cards. */
+    -webkit-flex: 1 1 0;
+    flex: 1 1 0;
+    min-height: 0;
     margin-bottom: 14px;
     -webkit-justify-content: space-between;
     justify-content: space-between;
   }
   .cpu-pane {
-    -webkit-flex: 1 1 auto;
-    flex: 1 1 auto;
+    -webkit-flex: 1 1 0;
+    flex: 1 1 0;
     min-height: 0;
     -webkit-justify-content: space-between;
     justify-content: space-between;
@@ -191,8 +199,8 @@
   #analog-clock {
     width: 100%;
     height: 100%;
-    max-width: 250px;
-    max-height: 250px;
+    max-width: 240px;
+    max-height: 240px;
   }
   .theme-light .dial-bg { fill: #f9fbfd; stroke: #cfd9e6; }
   .theme-dark .dial-bg { fill: #0d131f; stroke: #26354d; }
@@ -217,12 +225,6 @@
     font-weight: 700;
     letter-spacing: -0.5px;
     line-height: 1.1;
-  }
-  .digital-date {
-    margin-top: 4px;
-    font-size: 14px;
-    font-weight: 500;
-    opacity: 0.72;
   }
 
   /* Network Pane */
@@ -255,7 +257,7 @@
   .metric-card {
     width: 33.333%;
     border-radius: 12px;
-    padding: 8px 12px;
+    padding: 6px 12px;
   }
   .metric-card-left { margin-right: 10px; }
   .metric-card-mid { margin-right: 10px; }
@@ -287,7 +289,7 @@
 
   .metric-val {
     margin-top: 3px;
-    font-size: 25px;
+    font-size: 22px;
     font-weight: 800;
     letter-spacing: -0.6px;
     line-height: 1.05;
@@ -345,12 +347,19 @@
 
   /* Monitored Device Pills */
   .devices-card {
+    /* Bottom half of the left column (Andrew, Dec 20): same flex share
+       as the clock pane above, pills stretch to fill it. */
     margin-top: 14px;
     border-radius: 18px;
-    padding: 10px 12px;
-    -webkit-flex: 0 0 auto;
-    flex: 0 0 auto;
+    padding: 12px 12px;
+    -webkit-flex: 1 1 0;
+    flex: 1 1 0;
+    min-height: 0;
     overflow: hidden;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex-direction: column;
+    flex-direction: column;
   }
   .theme-light .devices-card { background: #ffffff; border: 1px solid #dbe3ee; box-shadow: 0 8px 24px rgba(18,30,52,0.06); }
   .theme-dark .devices-card { background: #121926; border: 1px solid #1f2b3f; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
@@ -361,16 +370,17 @@
     letter-spacing: 1px;
     text-transform: uppercase;
     opacity: 0.6;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
 
-  .device-pills { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -2px; }
+  .device-pills { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -2px;
+    -webkit-flex: 1 1 auto; flex: 1 1 auto; -webkit-align-content: space-between; align-content: space-between; }
   .device-pill {
     width: calc(50% - 4px);
-    margin: 0 2px 4px 2px;
-    padding: 4px 8px;
+    margin: 0 2px 6px 2px;
+    padding: 6px 10px;
     border-radius: 999px;
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 600;
     display: -webkit-flex;
     display: flex;
@@ -378,7 +388,7 @@
     align-items: center;
     max-width: 100%;
   }
-  .pill-cpu { margin-left: auto; font-size: 10.5px; font-weight: 800; white-space: nowrap; padding-left: 8px; }
+  .pill-cpu { margin-left: auto; font-size: 12px; font-weight: 800; white-space: nowrap; padding-left: 8px; }
   .theme-light .device-pill {
     background: #ffffff;
     border: 1px solid #dbe4f0;
@@ -500,10 +510,6 @@
         <svg id="analog-clock" viewBox="0 0 320 320">
         <circle class="dial-bg" cx="160" cy="160" r="148" stroke-width="3"></circle>
         <g id="clock-ticks"></g>
-        <text class="dial-num" x="160" y="54" text-anchor="middle" font-size="22" font-weight="700">12</text>
-        <text class="dial-num" x="268" y="168" text-anchor="middle" font-size="22" font-weight="700">3</text>
-        <text class="dial-num" x="160" y="280" text-anchor="middle" font-size="22" font-weight="700">6</text>
-        <text class="dial-num" x="52" y="168" text-anchor="middle" font-size="22" font-weight="700">9</text>
 
         <line id="hand-hour" class="hand-hour" x1="160" y1="174" x2="160" y2="84" stroke-width="7.5" stroke-linecap="round"></line>
         <line id="hand-min" class="hand-min" x1="160" y1="178" x2="160" y2="54" stroke-width="5" stroke-linecap="round"></line>
@@ -514,7 +520,6 @@
       </div>
       <div class="clock-footer">
         <div id="digital-time" class="digital-time">--:--:--</div>
-        <div id="digital-date" class="digital-date">Loading date...</div>
       </div>
     </div>
     <div class="devices-card">
@@ -604,7 +609,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "11";
+  var UI_VERSION = "12";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.
@@ -615,8 +620,6 @@
   var failStreak = 0;
   var connLost = false;
 
-  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   function pad2(n) {
     return n < 10 ? "0" + n : "" + n;
@@ -643,6 +646,24 @@
       line.setAttribute("stroke-linecap", "round");
       line.setAttribute("class", isMajor ? "tick-major" : "tick-minor");
       g.appendChild(line);
+    }
+    // Roman numeral at every hour hash (Andrew, Dec 20), not just
+    // 12/3/6/9. Traditional clock IIII for 4 keeps the dial balanced.
+    var ROMAN = ["XII", "I", "II", "III", "IIII", "V",
+                 "VI", "VII", "VIII", "IX", "X", "XI"];
+    for (var h = 0; h < 12; h++) {
+      var ha = (h * 30) * Math.PI / 180;
+      var hr = 103;
+      var num = document.createElementNS(ns, "text");
+      num.setAttribute("x", (160 + hr * Math.sin(ha)).toFixed(1));
+      num.setAttribute("y", (160 - hr * Math.cos(ha)).toFixed(1));
+      num.setAttribute("text-anchor", "middle");
+      num.setAttribute("dominant-baseline", "central");
+      num.setAttribute("font-size", ROMAN[h].length >= 4 ? "15" : "18");
+      num.setAttribute("font-weight", "700");
+      num.setAttribute("class", "dial-num");
+      num.textContent = ROMAN[h];
+      g.appendChild(num);
     }
   }
 
@@ -691,8 +712,6 @@
 
     document.getElementById("digital-time").textContent =
       h12 + ":" + pad2(now.getMinutes()) + ":" + pad2(secs) + " " + ampm;
-    document.getElementById("digital-date").textContent =
-      DAYS[now.getDay()] + ", " + MONTHS[now.getMonth()] + " " + now.getDate() + ", " + now.getFullYear();
   }
 
   function fmtMbps(v) {

@@ -1,10 +1,11 @@
 # Home Net Clock
 
 iPad GLPI fleet display served persistently from the NUC (OpenRC
-`home-net-clock`, port 8104): analog clock up top-left with the
-color-coded device list below it, network graph upper-right (download,
-upload, purple total bandwidth), CPU graph below it (thick total =
-fleet average, thin lines per device, colors matching the device list).
+`home-net-clock`, port 8104): analog clock (Roman numerals at every hour, no date) in the top half
+of the left column with the color-coded device list filling the
+bottom half; network graph (download, upload, purple total
+bandwidth) and CPU graph (per-device lines, colors matching the
+device list) split the right column half and half.
 Both graphs scroll as a whole — lines, grid, and time labels glide
 together between 2-second polls. Physical devices only (VMs excluded),
 sunrise/sunset auto-dark, connection-lost + Wi-Fi help overlays.
