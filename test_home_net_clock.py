@@ -92,7 +92,7 @@ def test_totals_strip_and_reporter_fields():
     assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
     assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
     assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
-    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.7"
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.8"
 
 def test_v131_display_fixes():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -109,7 +109,7 @@ def test_v132_half_split_roman_clock():
     assert '"XII", "I", "II", "III", "IIII", "V"' in html  # roman at every hour
     assert '"VI", "VII", "VIII", "IX", "X", "XI"' in html
     assert html.count("flex: 1 1 0") >= 4  # clock/devices + network/CPU halves
-    assert 'var UI_VERSION = "14"' in html
+    assert 'var UI_VERSION = "15"' in html
 
 def test_v133_full_box_radial_clock():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -160,3 +160,14 @@ if __name__=="__main__":
     print("15/15 tests pass")
 
 
+
+
+def test_v138_bigger_garamond_numerals():
+    html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
+    # old-style serif stack, Garamond first (Andrew, Dec 20)
+    assert "Garamond" in html and "Baskerville" in html and "serif" in html
+    dial = html.split(".dial-num {",1)[1].split("}",1)[0]
+    assert "font-family:" in dial and "Garamond" in dial
+    # numerals a little bigger: 24 / 21 / 19 by length, was 18 / 15
+    assert '"19"' in html and '"21"' in html and '"24"' in html
+    assert '? "15" : "18"' not in html

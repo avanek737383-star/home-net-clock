@@ -214,6 +214,12 @@
   .theme-dark .tick-minor { stroke: #31425c; }
   .theme-light .tick-major { stroke: #3a4a63; }
   .theme-dark .tick-major { stroke: #9fb3d1; }
+  .dial-num {
+    font-family: Garamond, "EB Garamond", "Apple Garamond", Baskerville,
+                 "Times New Roman", Times, Georgia, serif;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
   .theme-light .dial-num { fill: #253247; }
   .theme-dark .dial-num { fill: #d7e2f2; }
   .theme-light .hand-hour, .theme-light .hand-min { stroke: #182233; }
@@ -607,7 +613,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "14";
+  var UI_VERSION = "15";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.
@@ -661,8 +667,8 @@
         "rotate(" + (h * 30) + " " + nx.toFixed(1) + " " + ny.toFixed(1) + ")");
       num.setAttribute("text-anchor", "middle");
       num.setAttribute("dominant-baseline", "central");
-      num.setAttribute("font-size", ROMAN[h].length >= 4 ? "15" : "18");
-      num.setAttribute("font-weight", "700");
+      num.setAttribute("font-size",
+        ROMAN[h].length >= 4 ? "19" : (ROMAN[h].length === 3 ? "21" : "24"));
       num.setAttribute("class", "dial-num");
       num.textContent = ROMAN[h];
       g.appendChild(num);
