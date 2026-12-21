@@ -92,7 +92,7 @@ def test_totals_strip_and_reporter_fields():
     assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
     assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
     assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
-    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.6"
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.7"
 
 def test_v131_display_fixes():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -145,10 +145,18 @@ def test_v136_dan_pc_reporter_alias():
     assert srv.REPORTER_ALIASES["dan-pc-optiplex-9020"]=="Andrew\u2019s Dell OptiPlex 9020"
     assert srv.friendly_name("dan-pc-optiplex-9020","")=="Andrew\u2019s Dell OptiPlex 9020"
 
+def test_v137_fedora_glpi_name_maps_to_optiplex_pill():
+    # Dec 20 2026 GLPI agent inventory renamed Dan PC slax -> fedora in
+    # GLPI (#15, same serial/UUID). The GLPI pill must stay the Dell
+    # OptiPlex name the reporter alias targets, or a duplicate pill with
+    # no CPU appears beside the reporting one.
+    assert srv.friendly_name("fedora","OptiPlex 9020")=="Andrew’s Dell OptiPlex 9020"
+    assert srv.friendly_name("slax","OptiPlex 9020")=="Andrew’s Dell OptiPlex 9020"
+
 if __name__=="__main__":
     test_cpu_stat_parse(); test_cpu_pct_delta(); test_layout_and_graphs(); test_reporters_send_cpu()
     test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
-    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias(); test_v136_dan_pc_reporter_alias()
-    print("14/14 tests pass")
+    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias(); test_v136_dan_pc_reporter_alias(); test_v137_fedora_glpi_name_maps_to_optiplex_pill()
+    print("15/15 tests pass")
 
 

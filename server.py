@@ -326,7 +326,8 @@ FRIENDLY_NAMES = {
 REPORTER_ALIASES = {
     "inspiron-3668": "Andrew\u2019s Dell Inspiron 3668",
     # Dan PC (OptiPlex 9020, Fedora on SSD since Dec 20 2026) reports as
-    # dan-pc-optiplex-9020; GLPI still maps its LAN IP to old "slax".
+    # dan-pc-optiplex-9020; GLPI calls it "fedora" since the Dec 20 agent
+    # inventory, and friendly_name maps fedora+OptiPlex to this same pill.
     "dan-pc-optiplex-9020": "Andrew\u2019s Dell OptiPlex 9020",
 }
 def friendly_name(name, model):
@@ -334,7 +335,7 @@ def friendly_name(name, model):
         return REPORTER_ALIASES[name]
     if (name or "").startswith("Andrew\u2019s "):
         return name
-    if name == "slax" and "OptiPlex" in (model or ""):
+    if name in ("slax", "fedora") and "OptiPlex" in (model or ""):
         return "Andrew\u2019s Dell OptiPlex 9020"
     if name == "slax" and "Inspiron" in (model or ""):
         return "Andrew\u2019s Dell Inspiron 3668"
