@@ -9,8 +9,15 @@ names wrapping onto multiple lines instead of ellipsizing) filling the
 bottom half; network graph (download, upload, purple total
 bandwidth) and CPU graph (per-device lines, colors matching the
 device list) split the right column half and half.
-Both graphs scroll as a whole — lines, grid, and time labels glide
-together between 2-second polls. Physical devices only (VMs excluded),
+Both graphs are strip charts: the chart clock lags one sample interval
+behind the newest sample, so each new segment forms at the right edge
+over the following 2 seconds while older data simply translates left
+(v1.3.9 wobble fix — previously the newest point was inserted inset
+from the edge each poll and the y-axis eased per animation frame, so
+the whole trace waved as it redrew). Axis targets are set once per
+poll and eased by elapsed time (fast grow, slow shrink, deadband), the
+grid step has hysteresis, and time labels are fixed to the frame.
+Physical devices only (VMs excluded),
 sunrise/sunset auto-dark, connection-lost + Wi-Fi help overlays.
 
 Reporters (`reporter.py` / `reporter.ps1`, v1.2.0) push rx/tx counters

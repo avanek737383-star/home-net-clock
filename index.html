@@ -613,14 +613,27 @@
 
 <script>
 (function () {
-  var UI_VERSION = "15";
+  var UI_VERSION = "16";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.
   var DEVICE_COLORS = ["#ff3b30", "#0a84ff", "#30d158", "#ff2d95",
                        "#ff9500", "#00c7be", "#ffd60a", "#bf5af2",
                        "#64d2ff", "#a6ff00", "#ff6482", "#ffffff"];
-  var netScale = 0.5, cpuScale = 25;  // smoothed y-axis maxima (no jumpy rescale)
+  var netScale = 0.5, cpuScale = 25;  // displayed y-axis maxima
+  var netTarget = 0.5, cpuTargetScale = 25;  // axis targets, set per poll only
+  // Lagged chart clock (v1.3.9): displayNowSec trails the newest sample
+  // by one sample interval, so each new segment forms at the right edge
+  // over the following 2s instead of being inserted inset from the edge.
+  var displayNowSec = null;
+  var anchorDisplaySec = null;   // display time at the last poll
+  var anchorClientMs = 0;        // client clock at that poll
+  var latestSampleSec = null;    // timestamp of the newest sample
+  var lastFrameMs = null;
+  var geomCache = {};
+  var pillSignature = null;
+  var pillCpuEls = [];
+  var lastLifetimeHtml = null;
   var failStreak = 0;
   var connLost = false;
 
@@ -742,29 +755,48 @@
       .replace(/>/g, "&gt;");
   }
 
-  // Whole-graph scrolling (Andrew, Dec 20): every sample is placed by its
-  // real timestamp against "now", and the vertical gridlines sit on
-  // absolute 15-second boundaries -- so lines, grid, and time labels all
-  // glide left together between the 2-second polls instead of the lines
-  // jumping inside a fixed grid. The newest value is held flat to the
-  // right edge so the trace always reaches "now".
+  // Smooth strip-chart scrolling (Andrew, Dec 20; wobble fix Dec 22,
+  // v1.3.9). The old code placed samples against real "now" and held the
+  // newest value flat to the right edge, so every 2s poll inserted the
+  // new point inset from the edge and redrew the last segment as a
+  // diagonal -- the visible "waving". It also eased the y-axis on every
+  // animation frame (grow 0.35/frame, shrink 0.02/frame at ~15fps), so
+  // the whole trace kept breathing vertically toward a target that
+  // jumped at each poll, and the grid step flipped as the scale crossed
+  // ladder thresholds.
+  //
+  // Now the chart clock (displayNowSec) lags one sample interval behind
+  // the newest sample: when a poll lands, the right edge sits at the
+  // previous sample and the newest segment is revealed progressively,
+  // forming at the right corner over the next 2s while everything older
+  // simply translates left. Axis targets are computed once per poll and
+  // eased by elapsed time (fast grow, very slow shrink, deadband snap),
+  // so a settled axis is perfectly still. Vertical gridlines still sit
+  // on absolute 15-second boundaries and scroll with the data; the time
+  // labels are fixed to the frame (-75s .. now) instead of counting up
+  // every second as their gridline scrolls.
   var WINDOW_SEC = 90;
 
-  function chartGeom(canvas) {
+  function chartGeom(canvas, cacheKey) {
     if (!canvas || !canvas.parentNode) return null;
-    var rect = canvas.parentNode.getBoundingClientRect();
-    var w = Math.max(120, Math.floor(rect.width));
-    var h = Math.max(80, Math.floor(rect.height));
+    var w = Math.max(120, canvas.parentNode.clientWidth || 120);
+    var h = Math.max(80, canvas.parentNode.clientHeight || 80);
     var dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    var g = geomCache[cacheKey];
+    if (!g || g.w !== w || g.h !== h || g.dpr !== dpr) {
+      if (canvas.width !== Math.round(w * dpr) ||
+          canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      g = { ctx: canvas.getContext("2d"), w: w, h: h, dpr: dpr,
+            padL: 36, padR: 10, padT: 8, padB: 16,
+            cw: w - 46, ch: h - 24, gridStep: 0 };
+      geomCache[cacheKey] = g;
     }
-    var ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    return { ctx: ctx, w: w, h: h, padL: 36, padR: 10, padT: 8, padB: 16,
-             cw: w - 46, ch: h - 24 };
+    g.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.ctx.clearRect(0, 0, w, h);
+    return g;
   }
 
   function drawGrid(g, maxVal, unit, nowSec) {
@@ -780,10 +812,16 @@
     // Dynamic separation: pick a round step near max/4 from 1-2-5
     // ladder, so labels are always clean (0.2, 0.5, 1, 2, 5, 10...)
     // whatever the current scale -- never fixed quarters of an
-    // arbitrary max.
-    var rawStep = maxVal / 4, mag = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10));
-    var norm = rawStep / mag;
-    var step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * mag;
+    // arbitrary max. Hysteresis (v1.3.9): keep the current step while
+    // it still gives 3-6 divisions, so a slowly easing axis cannot make
+    // gridlines pop in and out as it crosses a ladder threshold.
+    var step = g.gridStep;
+    if (!step || maxVal / step < 3 || maxVal / step > 6) {
+      var rawStep = maxVal / 4, mag = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10));
+      var norm = rawStep / mag;
+      step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * mag;
+      g.gridStep = step;
+    }
     var steps = [];
     for (var sv = 0; sv <= maxVal + step * 0.01; sv += step) steps.push(sv / maxVal);
     for (i = 0; i < steps.length; i++) {
@@ -812,31 +850,56 @@
       ctx.moveTo(Math.round(gx) + 0.5, g.padT);
       ctx.lineTo(Math.round(gx) + 0.5, g.padT + g.ch);
       ctx.stroke();
-      var ago = Math.round(nowSec - t);
-      if (ago >= 0 && ago <= WINDOW_SEC) {
-        ctx.fillStyle = labelColor;
-        ctx.fillText(ago === 0 ? "now" : "-" + ago + "s",
-                     Math.max(g.padL + 12, Math.min(g.w - g.padR - 12, gx)),
-                     g.padT + g.ch + 3);
-      }
     }
     ctx.restore();
+    // Fixed time labels (v1.3.9): anchored to the frame at -75s..now,
+    // so the text never moves or counts while gridlines scroll beneath.
+    ctx.fillStyle = labelColor;
+    for (var ago = 75; ago >= 0; ago -= 15) {
+      var lx = g.padL + g.cw - (ago / WINDOW_SEC) * g.cw;
+      ctx.fillText(ago === 0 ? "now" : "-" + ago + "s",
+                   Math.max(g.padL + 12, Math.min(g.w - g.padR - 12, lx)),
+                   g.padT + g.ch + 3);
+    }
     return labelColor;
   }
 
   function traceLine(g, history, nowSec, maxVal, valueOf, color, width, fill) {
     var ctx = g.ctx, pts = [], i, v;
+    // Collect revealed samples (t <= chart clock) plus the first sample
+    // beyond it, which the forming right-edge point interpolates toward.
+    var prevT = null, prevV = null, nextT = null, nextV = null;
     for (i = 0; i < history.length; i++) {
       v = valueOf(history[i]);
       if (v === null || typeof v === "undefined") continue;
-      var x = g.padL + g.cw - ((nowSec - history[i].t) / WINDOW_SEC) * g.cw;
-      if (x < g.padL - 30) continue;
-      var y = g.padT + g.ch - (Math.min(v, maxVal) / maxVal) * g.ch;
-      pts.push([x, y]);
+      if (history[i].t <= nowSec) {
+        prevT = history[i].t; prevV = v;
+        var x = g.padL + g.cw - ((nowSec - history[i].t) / WINDOW_SEC) * g.cw;
+        if (x < g.padL - 30) continue;
+        var y = g.padT + g.ch - (Math.min(v, maxVal) / maxVal) * g.ch;
+        pts.push([x, y]);
+      } else {
+        nextT = history[i].t; nextV = v;
+        break;
+      }
+    }
+    if (pts.length < 1 && prevV === null) return;
+    // The forming point at the right edge: interpolate between the last
+    // revealed sample and the next one by chart-clock progress, so the
+    // segment draws itself in at the corner over one sample interval.
+    // With no next sample yet (stale data) hold the last value flat.
+    var edgeV = prevV;
+    if (prevV !== null && nextV !== null && nextT > prevT) {
+      var frac = (nowSec - prevT) / (nextT - prevT);
+      if (frac < 0) frac = 0;
+      if (frac > 1) frac = 1;
+      edgeV = prevV + (nextV - prevV) * frac;
+    }
+    if (edgeV !== null && typeof edgeV !== "undefined") {
+      var edgeY = g.padT + g.ch - (Math.min(edgeV, maxVal) / maxVal) * g.ch;
+      pts.push([g.padL + g.cw, edgeY]);
     }
     if (pts.length < 1) return;
-    // Hold the newest value flat to "now" so scrolling is continuous.
-    pts.push([g.padL + g.cw, pts[pts.length - 1][1]]);
     ctx.save();
     ctx.beginPath();
     ctx.rect(g.padL, g.padT - 2, g.cw, g.ch + 4);
@@ -862,29 +925,107 @@
     ctx.restore();
   }
 
-  function smoothScale(current, target) {
-    // Grow fast, shrink slow: spikes stay visible, axis never jitters.
-    if (target > current) return current + (target - current) * 0.35;
-    return current + (target - current) * 0.02;
+  function smoothScale(current, target, dtSec) {
+    // Time-based easing (v1.3.9), not per-frame: the old per-frame
+    // factors made the axis speed depend on frame rate and kept the
+    // whole trace breathing. Grow with a ~0.45s time constant so a spike
+    // is accommodated while its segment forms (no top clipping);
+    // shrink with ~15s so the
+    // axis settles almost imperceptibly; snap inside a 0.4% deadband
+    // so a settled axis is perfectly still.
+    var diff = target - current;
+    if (Math.abs(diff) <= current * 0.004) return target;
+    var tau = diff > 0 ? 0.45 : 15;
+    var k = 1 - Math.exp(-dtSec / tau);
+    return current + diff * k;
+  }
+
+  // Called once per successful poll: set axis targets and re-anchor the
+  // lagged chart clock. Nothing here runs per frame.
+  function noteNewData(data) {
+    var history = data.history || [];
+    var i, v;
+    var netMax = 0.2;
+    for (i = 0; i < history.length; i++) {
+      v = history[i].gt;
+      if (typeof v !== "number") v = (history[i].gd || 0) + (history[i].gu || 0);
+      if (v > netMax) netMax = v;
+    }
+    netTarget = Math.max(0.25, netMax * 1.15);
+    var cpuMax = 25;
+    for (i = 0; i < history.length; i++) {
+      var cpu = history[i].cpu || {};
+      for (var name in cpu) {
+        if (cpu[name] > cpuMax) cpuMax = cpu[name];
+      }
+    }
+    cpuTargetScale = Math.min(100, Math.max(25, cpuMax * 1.15));
+
+    if (history.length >= 2) {
+      var last = history[history.length - 1];
+      var prev = history[history.length - 2];
+      latestSampleSec = last.t;
+      // Right edge starts this interval at the previous sample; the
+      // segment to the newest sample forms over the next interval.
+      anchorDisplaySec = prev.t;
+      anchorClientMs = new Date().getTime();
+      if (displayNowSec === null ||
+          Math.abs(anchorDisplaySec - displayNowSec) > 5) {
+        // First data, or a long outage/recovery: snap, do not fast-forward
+        // through seconds of stale graph. Snap the axes too, so a reload
+        // does not show lines clipped flat against the top while the
+        // scale eases up from its initial value.
+        displayNowSec = anchorDisplaySec;
+        netScale = netTarget;
+        cpuScale = cpuTargetScale;
+      }
+    }
+  }
+
+  // Advance the lagged chart clock by elapsed real time, with a gentle
+  // phase correction toward the poll anchor so jitter in poll timing
+  // changes scroll speed by at most ~35% briefly instead of jumping.
+  function advanceChartClock(nowMs) {
+    if (displayNowSec === null) return;
+    if (lastFrameMs === null) { lastFrameMs = nowMs; return; }
+    var dt = (nowMs - lastFrameMs) / 1000;
+    lastFrameMs = nowMs;
+    if (dt <= 0) return;
+    if (dt > 0.5) dt = 0.5;  // hidden tab / hiccup: never leap
+    var speed = 1;
+    if (anchorDisplaySec !== null) {
+      var desired = anchorDisplaySec + (nowMs - anchorClientMs) / 1000;
+      var err = desired - displayNowSec;
+      speed = 1 + Math.max(-0.35, Math.min(0.35, err * 0.35));
+    }
+    displayNowSec += dt * speed;
+    // Never run past the newest known sample: if the next poll is late
+    // the graph eases to a stop at the edge (the connection overlay
+    // covers a real outage) instead of inventing flat data.
+    if (latestSampleSec !== null && displayNowSec > latestSampleSec) {
+      displayNowSec = latestSampleSec;
+    }
+    netScale = smoothScale(netScale, netTarget, dt);
+    cpuScale = smoothScale(cpuScale, cpuTargetScale, dt);
   }
 
   function drawCharts() {
     if (!latestData) return;
     var history = latestData.history || [];
-    var nowSec = new Date().getTime() / 1000;
+    // Chart clock, not wall clock: lags one interval so new segments
+    // form at the right edge (see noteNewData). Fall back to the newest
+    // sample before the first anchor is set.
+    var nowSec = displayNowSec;
+    if (nowSec === null) {
+      nowSec = history.length ? history[history.length - 1].t
+                              : new Date().getTime() / 1000;
+    }
     var isDark = document.body.className.indexOf("theme-dark") !== -1;
-    var i, v;
+    var i;
 
     // --- Network: download, upload, purple total bandwidth ---
-    var g = chartGeom(document.getElementById("traffic-chart"));
+    var g = chartGeom(document.getElementById("traffic-chart"), "traffic");
     if (g) {
-      var target = 0.2;
-      for (i = 0; i < history.length; i++) {
-        v = history[i].gt;
-        if (typeof v !== "number") v = (history[i].gd || 0) + (history[i].gu || 0);
-        if (v > target) target = v;
-      }
-      netScale = smoothScale(netScale, Math.max(0.25, target * 1.15));
       var labelColor = drawGrid(g, netScale, "M", nowSec);
       if (history.length < 2) {
         g.ctx.fillStyle = labelColor;
@@ -903,16 +1044,8 @@
     }
 
     // --- CPU: per-device lines only, no total (Andrew, Dec 20) ---
-    var cg = chartGeom(document.getElementById("cpu-chart"));
+    var cg = chartGeom(document.getElementById("cpu-chart"), "cpu");
     if (cg) {
-      var cpuTarget = 25;
-      for (i = 0; i < history.length; i++) {
-        var cpu = history[i].cpu || {};
-        for (var name in cpu) {
-          if (cpu[name] > cpuTarget) cpuTarget = cpu[name];
-        }
-      }
-      cpuScale = smoothScale(cpuScale, Math.min(100, Math.max(25, cpuTarget * 1.15)));
       var clabel = drawGrid(cg, cpuScale, "%", nowSec);
       var devices = latestData.devices || [];
       var anyCpu = false;
@@ -982,13 +1115,19 @@
       : "-- GHz\u00b7s";
     var nowTxt = (typeof lt.fleet_ghz_now === "number")
       ? " \u00b7 <b>" + lt.fleet_ghz_now.toFixed(1) + " GHz</b> now" : "";
-    el.innerHTML =
+    var html =
       "Lifetime" + sinceTxt + ": <b>" + fmtBytes(f.combined_bytes) + "</b>" +
       " (\u2193" + fmtBytes(f.download_bytes) + " \u2191" + fmtBytes(f.upload_bytes) + ")" +
       " \u00b7 monitored <b>" + fmtDuration(lt.monitored_seconds) + "</b>" +
       " \u00b7 CPU <b>" + fmtDuration(f.cpu_monitored_device_seconds) + "</b>" +
       " \u00b7 est. <b>" + fmtCycles(f.estimated_cycles) + " cycles</b>" +
       " \u00b7 " + ghzTxt + nowTxt;
+    // Only touch the DOM when the strip actually changes, so a poll
+    // does not force layout in the middle of graph scrolling.
+    if (html !== lastLifetimeHtml) {
+      lastLifetimeHtml = html;
+      el.innerHTML = html;
+    }
   }
 
   function renderStats(data) {
@@ -1029,23 +1168,41 @@
 
     var devices = data.devices || [];
     var pillsEl = document.getElementById("device-pills");
-    var html = "";
-    for (var i = 0; i < devices.length; i++) {
-      var d = devices[i];
-      var color = DEVICE_COLORS[i % DEVICE_COLORS.length];
-      var cpuTxt = (typeof d.cpu_pct === "number") ? d.cpu_pct.toFixed(0) + "%" : "--";
-      html +=
-        '<span class="device-pill' + (d.reporting ? '' : ' device-pill-offline') + '">' +
-          '<span class="pill-dot" style="background:' + color + '"></span>' +
-          '<span class="pill-name">' + escapeHtml(d.name.replace(/^Andrew[\u2019']s /, '')) + '</span>' +
-          '<span class="pill-cpu" style="color:' + color + '">' + cpuTxt + '</span>' +
-        '</span>';
+    // Rebuild the pills only when the device set/order/reporting state
+    // changes; otherwise update just the CPU % text. Rebuilding innerHTML
+    // every poll forced a layout pass that could stall a scroll frame.
+    var signature = "";
+    for (var s = 0; s < devices.length; s++) {
+      signature += devices[s].name + (devices[s].reporting ? "|1;" : "|0;");
     }
-    if (!html) {
-      html = '<span class="device-pill"><span class="pill-dot pill-dot-idle"></span><span class="pill-name">No reporting GLPI devices</span></span>';
+    if (signature !== pillSignature) {
+      pillSignature = signature;
+      var html = "";
+      for (var i = 0; i < devices.length; i++) {
+        var d = devices[i];
+        var color = DEVICE_COLORS[i % DEVICE_COLORS.length];
+        var cpuTxt = (typeof d.cpu_pct === "number") ? d.cpu_pct.toFixed(0) + "%" : "--";
+        html +=
+          '<span class="device-pill' + (d.reporting ? '' : ' device-pill-offline') + '">' +
+            '<span class="pill-dot" style="background:' + color + '"></span>' +
+            '<span class="pill-name">' + escapeHtml(d.name.replace(/^Andrew[\u2019']s /, '')) + '</span>' +
+            '<span class="pill-cpu" style="color:' + color + '">' + cpuTxt + '</span>' +
+          '</span>';
+      }
+      if (!html) {
+        html = '<span class="device-pill"><span class="pill-dot pill-dot-idle"></span><span class="pill-name">No reporting GLPI devices</span></span>';
+      }
+      pillsEl.innerHTML = html;
+      pillCpuEls = pillsEl.getElementsByClassName("pill-cpu");
+    } else {
+      for (var u = 0; u < devices.length && u < pillCpuEls.length; u++) {
+        var txt = (typeof devices[u].cpu_pct === "number")
+          ? devices[u].cpu_pct.toFixed(0) + "%" : "--";
+        if (pillCpuEls[u].textContent !== txt) pillCpuEls[u].textContent = txt;
+      }
     }
-    pillsEl.innerHTML = html;
     renderLifetime(data.lifetime);
+    noteNewData(data);
 
     drawCharts();
     if (versionMismatch) {
@@ -1106,21 +1263,28 @@
   document.getElementById("conn-help-btn").onclick = showHelp;
   document.getElementById("help-close-btn").onclick = hideHelp;
 
-  window.onresize = function () { drawCharts(); };
+  window.onresize = function () { geomCache = {}; drawCharts(); };
 
-  // Smooth whole-graph scrolling between 2s polls (~15fps is plenty on
-  // the old iPad and keeps CPU use low).
+  // Smooth strip-chart scrolling between 2s polls. ~30fps halves the
+  // per-frame x step versus the old ~15fps (less visible stepping on
+  // the retina panel); geometry/targets are cached so the extra frames
+  // are just canvas strokes. All motion is driven by elapsed time, so
+  // a dropped frame moves proportionally further, never jumps back.
   var lastDraw = 0;
   function animateCharts(ts) {
-    if (!lastDraw || ts - lastDraw >= 66) {
+    if (!lastDraw || ts - lastDraw >= 33) {
       lastDraw = ts;
+      advanceChartClock(new Date().getTime());
       drawCharts();
-      updateClock();  // ~15fps: smooth second-hand sweep, low CPU
+      updateClock();  // smooth second-hand sweep
     }
     if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
   }
   if (window.requestAnimationFrame) window.requestAnimationFrame(animateCharts);
-  else setInterval(function () { drawCharts(); updateClock(); }, 66);
+  else setInterval(function () {
+    advanceChartClock(new Date().getTime());
+    drawCharts(); updateClock();
+  }, 33);
 
   buildClockTicks();
   updateClock();

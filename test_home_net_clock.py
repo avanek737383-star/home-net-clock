@@ -92,7 +92,7 @@ def test_totals_strip_and_reporter_fields():
     assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
     assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
     assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
-    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.8"
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.9"
 
 def test_v131_display_fixes():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -109,7 +109,7 @@ def test_v132_half_split_roman_clock():
     assert '"XII", "I", "II", "III", "IIII", "V"' in html  # roman at every hour
     assert '"VI", "VII", "VIII", "IX", "X", "XI"' in html
     assert html.count("flex: 1 1 0") >= 4  # clock/devices + network/CPU halves
-    assert 'var UI_VERSION = "15"' in html
+    assert 'var UI_VERSION = "16"' in html
 
 def test_v133_full_box_radial_clock():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -153,11 +153,6 @@ def test_v137_fedora_glpi_name_maps_to_optiplex_pill():
     assert srv.friendly_name("fedora","OptiPlex 9020")=="Andrew’s Dell OptiPlex 9020"
     assert srv.friendly_name("slax","OptiPlex 9020")=="Andrew’s Dell OptiPlex 9020"
 
-if __name__=="__main__":
-    test_cpu_stat_parse(); test_cpu_pct_delta(); test_layout_and_graphs(); test_reporters_send_cpu()
-    test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
-    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias(); test_v136_dan_pc_reporter_alias(); test_v137_fedora_glpi_name_maps_to_optiplex_pill()
-    print("15/15 tests pass")
 
 
 
@@ -171,3 +166,46 @@ def test_v138_bigger_garamond_numerals():
     # numerals a little bigger: 24 / 21 / 19 by length, was 18 / 15
     assert '"19"' in html and '"21"' in html and '"24"' in html
     assert '? "15" : "18"' not in html
+
+
+def test_v139_smooth_strip_chart_scrolling():
+    # Dec 22 2026: Andrew's iPad video showed the graphs "waving" as
+    # they redrew. Root causes pinned here so they cannot regress:
+    # (1) newest point inserted inset from the right edge with a flat
+    # hold, (2) y-axis eased per animation frame toward a per-poll
+    # jumping target, (3) grid step flipping at ladder thresholds,
+    # (4) time labels counting up as their gridline scrolled.
+    html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
+    assert 'var UI_VERSION = "16"' in html
+    # lagged chart clock: right edge anchored at the previous sample,
+    # newest segment interpolated in at the corner
+    assert "anchorDisplaySec = prev.t" in html
+    assert "edgeV = prevV + (nextV - prevV) * frac" in html
+    assert "advanceChartClock" in html and "noteNewData(data)" in html
+    # never invent data past the newest sample
+    assert "displayNowSec = latestSampleSec" in html
+    assert "netScale = netTarget" in html  # no clipped-flat startup
+    # axis: targets set per poll only, eased by elapsed time w/ deadband
+    assert "function smoothScale(current, target, dtSec)" in html
+    assert "Math.exp(-dtSec / tau)" in html
+    assert "* 0.35;" not in html.split("function smoothScale")[1].split("}")[0]
+    draw = html.split("function drawCharts()")[1].split("function reloadOnce")[0]
+    assert "smoothScale(" not in draw  # no per-frame axis easing
+    assert "netTarget" not in draw and "cpuTargetScale" not in draw
+    # grid step hysteresis + fixed time labels
+    assert "g.gridStep" in html and "maxVal / step < 3" in html
+    assert "for (var ago = 75; ago >= 0; ago -= 15)" in html
+    # iOS 12 Safari: no optional chaining / arrow functions / let / const
+    assert "?." not in html and "=>" not in html
+    assert "\n  let " not in html and "\n  const " not in html
+    # connection auto-recovery unchanged: overlay after 3 fails, reload
+    # on the first success after a loss
+    assert "failStreak >= 3" in html
+    assert "window.location.reload(true)" in html
+
+
+if __name__=="__main__":
+    test_cpu_stat_parse(); test_cpu_pct_delta(); test_layout_and_graphs(); test_reporters_send_cpu()
+    test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
+    test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias(); test_v136_dan_pc_reporter_alias(); test_v137_fedora_glpi_name_maps_to_optiplex_pill(); test_v138_bigger_garamond_numerals(); test_v139_smooth_strip_chart_scrolling()
+    print("17/17 tests pass")
