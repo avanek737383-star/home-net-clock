@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-title" content="NetClock">
 <title>Home NetClock · GLPI</title>
 <style>
@@ -34,9 +35,18 @@
 
   /* iPad menu/status bar: always dark, even in light theme, so the
      system clock/date/battery stay readable (Andrew, Dec 20). The
-     opaque black status-bar-style meta does this in the home-screen
-     web app; this shade covers plain Safari. */
-  body::before { content:""; position:fixed; top:0; left:0; right:0; height:22px; background:#0a0e16; z-index:40; }
+     v1.3.10 (Andrew, Dec 23): the old opaque "black" meta + in-page
+     shade failed in daylight -- iOS painted its own white bar above
+     the page and the white Wi-Fi/battery icons vanished on it.
+     Now black-translucent lets the page extend under the status bar,
+     theme-color pins Safari chrome black, html is black, and this
+     shade is pure black in BOTH themes, taller than the status bar. */
+  html { background:#000000; }
+  body::before, body.theme-light::before, body.theme-dark::before {
+    content:""; position:fixed; top:0; left:0; right:0;
+    height:30px; height:calc(30px + env(safe-area-inset-top, 0px));
+    background:#000000 !important; z-index:999; pointer-events:none;
+  }
   .app {
     position: fixed;
     top: 0;
@@ -613,7 +623,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "16";
+  var UI_VERSION = "17";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.

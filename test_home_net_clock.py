@@ -92,13 +92,13 @@ def test_totals_strip_and_reporter_fields():
     assert 'id="lifetime-strip"' in html2 and 'renderLifetime' in html2
     assert '"cpu_cores": cpu_info[0]' in rep2 and 'read_cpu_info' in rep2
     assert 'cpu_cores = $cpuCores' in ps12 and 'MaxClockSpeed' in ps12
-    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.9"
+    assert open(os.path.join(BASE,"VERSION"),encoding="utf-8").read().strip()=="1.3.10"
 
 def test_v131_display_fixes():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
     assert "WI-FI HELP" not in html
     assert "cpu-total" not in html and "h.cpu_total" not in html
-    assert 'content="black"' in html  # status bar always dark
+    assert 'content="black-translucent"' in html  # status bar always dark
     assert "calc(50% - 4px)" in html  # two-column device names
     assert "Andrew[\\u2019']s" in html  # strip possessive in display
     assert "#ff3b30" in html and "#0a84ff" in html  # distinct palette
@@ -109,7 +109,7 @@ def test_v132_half_split_roman_clock():
     assert '"XII", "I", "II", "III", "IIII", "V"' in html  # roman at every hour
     assert '"VI", "VII", "VIII", "IX", "X", "XI"' in html
     assert html.count("flex: 1 1 0") >= 4  # clock/devices + network/CPU halves
-    assert 'var UI_VERSION = "16"' in html
+    assert 'var UI_VERSION = "17"' in html
 
 def test_v133_full_box_radial_clock():
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
@@ -176,7 +176,7 @@ def test_v139_smooth_strip_chart_scrolling():
     # jumping target, (3) grid step flipping at ladder thresholds,
     # (4) time labels counting up as their gridline scrolled.
     html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
-    assert 'var UI_VERSION = "16"' in html
+    assert 'var UI_VERSION = "17"' in html
     # lagged chart clock: right edge anchored at the previous sample,
     # newest segment interpolated in at the corner
     assert "anchorDisplaySec = prev.t" in html
@@ -209,3 +209,12 @@ if __name__=="__main__":
     test_counter_delta_rules(); test_lifetime_accumulation_and_persistence()
     test_publish_canonical_idempotent(); test_totals_strip_and_reporter_fields(); test_v131_display_fixes(); test_v132_half_split_roman_clock(); test_v133_full_box_radial_clock(); test_v134_smooth_second_multiline_pills(); test_v135_inspiron_reporter_alias(); test_v136_dan_pc_reporter_alias(); test_v137_fedora_glpi_name_maps_to_optiplex_pill(); test_v138_bigger_garamond_numerals(); test_v139_smooth_strip_chart_scrolling()
     print("17/17 tests pass")
+
+def test_v1310_black_status_bar_both_themes():
+    html = open(os.path.join(BASE, "index.html"), encoding="utf-8").read()
+    assert 'content="black-translucent"' in html
+    assert '<meta name="theme-color" content="#000000">' in html
+    assert "viewport-fit=cover" in html
+    assert "body.theme-light::before" in html and "body.theme-dark::before" in html
+    assert "background:#000000 !important" in html
+    assert "html { background:#000000; }" in html
