@@ -44,7 +44,7 @@
   html { background:#000000; }
   body::before, body.theme-light::before, body.theme-dark::before {
     content:""; position:fixed; top:0; left:0; right:0;
-    height:30px; height:calc(30px + env(safe-area-inset-top, 0px));
+    height:20px; /* exactly the iOS status bar: no content cutoff (Andrew, Dec 23) */
     background:#000000 !important; z-index:999; pointer-events:none;
   }
   .app {
@@ -623,7 +623,7 @@
 
 <script>
 (function () {
-  var UI_VERSION = "17";
+  var UI_VERSION = "18";
   var latestData = null;
   // Vastly different hues (Andrew, Dec 20): red, blue, green, magenta,
   // orange, cyan, yellow, purple... no two neighbours look alike.
